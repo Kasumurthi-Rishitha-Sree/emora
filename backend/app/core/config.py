@@ -30,8 +30,12 @@ class Settings(BaseSettings):
     # Tried in order when the main model is overloaded or unavailable. Comma-separated; empty = none.
     gemini_fallback_models: str = Field("gemini-3.5-flash,gemini-3.5-flash-lite", alias="GEMINI_FALLBACK_MODELS")
     gemini_timeout_seconds: float = Field(30.0, alias="GEMINI_TIMEOUT_SECONDS")
+    # The companion chat uses a fast model (speed matters more than depth in conversation).
+    gemini_chat_model: str = Field("gemini-3.5-flash-lite", alias="GEMINI_CHAT_MODEL")
+    gemini_chat_fallback_models: str = Field("gemini-3.5-flash,gemini-3.8-flash", alias="GEMINI_CHAT_FALLBACK_MODELS")
     # How much internal reasoning the companion uses: minimal | low | medium | high. Lower = faster replies.
     gemini_chat_thinking: str = Field("low", alias="GEMINI_CHAT_THINKING")
+    gemini_voice_thinking: str = Field("minimal", alias="GEMINI_VOICE_THINKING")
     # Optional: route Gemini calls through a proxy / local test double. Leave empty in production.
     gemini_base_url: str | None = Field(None, alias="GEMINI_BASE_URL")
 

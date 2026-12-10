@@ -20,7 +20,7 @@ from app.main import app  # noqa: E402
 from app.services import email as email_mod  # noqa: E402
 from app.services import sos as sos_mod  # noqa: E402
 from app.services.email import SendResult  # noqa: E402
-from app.services.gemini import GeminiError, GeminiService, get_gemini_service  # noqa: E402
+from app.services.gemini import GeminiError, GeminiService, get_chat_gemini_service, get_gemini_service  # noqa: E402
 
 
 class FakeGeminiClient:
@@ -87,6 +87,7 @@ def fake_email(monkeypatch):
 @pytest.fixture
 def client(gemini_client, fake_email):
     app.dependency_overrides[get_gemini_service] = lambda: GeminiService(gemini_client, "fake-gemini")
+    app.dependency_overrides[get_chat_gemini_service] = lambda: GeminiService(gemini_client, "fake-gemini")
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()

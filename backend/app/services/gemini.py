@@ -272,6 +272,22 @@ def get_gemini_service() -> GeminiService:
     return _service
 
 
+_chat_service: GeminiService | None = None
+
+
+def get_chat_gemini_service() -> GeminiService:
+    """The companion chat uses its own (fast) model; journal analysis keeps the main model."""
+    global _chat_service
+    if _chat_service is None:
+        s = get_settings()
+        model = s.gemini_chat_model or s.gemini_model
+        client = (GoogleGenAIClient(s.gemini_api_key, model, s.gemini_timeout_seconds, s.gemini_base_url)
+                  if s.gemini_api_key else None)
+        fallbacks = [m.strip() for m in (s.gemini_chat_fallback_models or "").split(",") if m.strip()]
+        _chat_service = GeminiService(client, model, fallbacks)
+    return _chat_service
+
+
 def gemini_http_error(exc: GeminiError):
     """Map to an API error with an honest, user-facing message."""
     from app.core.errors import APIError

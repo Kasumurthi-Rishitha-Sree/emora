@@ -62,7 +62,7 @@ def test_crisis_message_flags_safety(client, auth, gemini_client):
 import json as _json  # noqa: E402
 
 from app.main import app as _app  # noqa: E402
-from app.services.gemini import GeminiService, get_gemini_service  # noqa: E402
+from app.services.gemini import GeminiService, get_chat_gemini_service  # noqa: E402
 
 
 class StreamingFake:
@@ -86,7 +86,7 @@ def _events(r):
 
 
 def _use(fake, model="main", fallbacks=("backup",)):
-    _app.dependency_overrides[get_gemini_service] = lambda: GeminiService(fake, model, list(fallbacks))
+    _app.dependency_overrides[get_chat_gemini_service] = lambda: GeminiService(fake, model, list(fallbacks))
 
 
 def test_stream_reply_arrives_in_pieces_and_is_saved(client, auth):
@@ -96,7 +96,7 @@ def test_stream_reply_arrives_in_pieces_and_is_saved(client, auth):
     ev = _events(r)
     assert [e["type"] for e in ev] == ["start", "delta", "delta", "delta", "done"]
     assert ev[-1]["assistant_message"]["content"] == "Hey, that sounds rough." and ev[-1]["model"] == "main"
-    assert fake.calls[0]["thinking"] == "low" and "SPOKEN conversation" in fake.calls[0]["system"]
+    assert fake.calls[0]["thinking"] == "minimal" and "SPOKEN conversation" in fake.calls[0]["system"]
     conv = client.get(f"/api/chat/conversations/{ev[0]['conversation_id']}", headers=auth).json()
     assert [m["content"] for m in conv["messages"]] == ["long day", "Hey, that sounds rough."]
 

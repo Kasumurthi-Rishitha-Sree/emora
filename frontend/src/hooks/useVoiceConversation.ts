@@ -58,7 +58,7 @@ interface Options {
   bargeIn?: boolean;
 }
 
-export const useVoiceConversation = ({ onUtterance, lang, silenceMs = 1300, bargeIn = true }: Options) => {
+export const useVoiceConversation = ({ onUtterance, lang, silenceMs = 3000, bargeIn = true }: Options) => {
   const supported = typeof window !== 'undefined' && !!getRecognitionCtor() && 'speechSynthesis' in window;
   const [state, setStateRaw] = useState<VoiceState>('off');
   const [interim, setInterim] = useState('');

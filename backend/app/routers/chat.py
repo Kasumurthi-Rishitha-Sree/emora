@@ -15,7 +15,7 @@ from app.db import SessionLocal, get_db
 from app.deps import get_current_user
 from app.models import ChatMessage, Conversation, User, utcnow
 from app.services.companion import build_context_block, build_system, history_contents, suggested_actions
-from app.services.gemini import GeminiError, GeminiService, gemini_http_error, get_gemini_service
+from app.services.gemini import GeminiError, GeminiService, gemini_http_error, get_chat_gemini_service
 from app.services.safety import safety_payload, screen
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -70,7 +70,7 @@ def _prepare(body: "ChatIn", user: User, db: Session) -> dict:
 
 @router.post("")
 def send_message(body: ChatIn, user: User = Depends(get_current_user), db: Session = Depends(get_db),
-                 gemini: GeminiService = Depends(get_gemini_service)):
+                 gemini: GeminiService = Depends(get_chat_gemini_service)):
     p = _prepare(body, user, db)
     try:
         reply, used_model = gemini.generate_text(system=p["system"], contents=p["contents"], temperature=0.85,
@@ -95,14 +95,15 @@ def send_message(body: ChatIn, user: User = Depends(get_current_user), db: Sessi
 
 @router.post("/stream")
 def stream_message(body: ChatIn, user: User = Depends(get_current_user), db: Session = Depends(get_db),
-                   gemini: GeminiService = Depends(get_gemini_service)):
+                   gemini: GeminiService = Depends(get_chat_gemini_service)):
     """Same as POST /api/chat, but the reply arrives as it is generated (newline-delimited JSON):
     {"type":"start",...} {"type":"delta","text":...}... then {"type":"done",...} or {"type":"error",...}."""
     p = _prepare(body, user, db)
     conv_id, user_id = p["conv"].id, user.id
     head = {"type": "start", "conversation_id": conv_id, "user_message": _msg_out(p["user_msg"]),
             "safety": p["safety"], "context_used": bool(p["context"])}
-    thinking = get_settings().gemini_chat_thinking
+    st = get_settings()
+    thinking = st.gemini_voice_thinking if body.voice else st.gemini_chat_thinking
 
     def events():
         yield json.dumps(head) + "\n"
