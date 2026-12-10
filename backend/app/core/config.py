@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     # Empty = model not available (no predictions are produced).
     voice_emotion_adapter: str | None = Field(None, alias="VOICE_EMOTION_ADAPTER")
     stress_evaluator_adapter: str | None = Field(None, alias="STRESS_EVALUATOR_ADAPTER")
+    voice_model_dir: str | None = Field(None, alias="VOICE_MODEL_DIR")
 
     # --- Maps / support discovery ---
     overpass_url: str = Field("https://overpass-api.de/api/interpreter", alias="OVERPASS_URL")

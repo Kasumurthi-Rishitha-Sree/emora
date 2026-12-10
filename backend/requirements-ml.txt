@@ -1,8 +1,13 @@
-# Optional ML models (facial expression ViT + Whisper speech-to-text), reused from backend_2.
-# Heavy: torch alone is several hundred MB. Without these, the app runs and the
-# assessment reports "facial-expression model not installed" / "transcription not installed".
+# Optional ML models. Heavy: torch alone is several hundred MB.
+# Without these, the app runs and the assessment reports each model as "not installed".
+#   - facial expression ViT (reused from backend_2): torch + transformers
+#   - speech-to-text: faster-whisper
+#   - voice emotion MLP features: librosa + praat-parselmouth (inference is numpy; torch not needed for it)
 -r requirements.txt
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch>=2.2
 transformers>=4.46
 faster-whisper>=1.0.3
+librosa>=0.10
+praat-parselmouth>=0.4.3
+soundfile>=0.12

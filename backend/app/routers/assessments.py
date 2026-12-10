@@ -144,9 +144,13 @@ def audio(sid: str, audio: UploadFile = File(...), user: User = Depends(get_curr
                                            probabilities=probs, confidence=max(probs.values()),
                                            quality={"source": "voice_adapter"},
                                            model_version=f"{getattr(adapter, 'name', 'voice')}-{getattr(adapter, 'version', '?')}")
-            except Exception:  # noqa: BLE001
-                voice = ModalityPrediction(session_id=s.id, user_id=user.id, modality="voice", status="error",
-                                           message="Voice emotion inference failed.")
+            except Exception as exc:  # noqa: BLE001
+                if type(exc).__name__ == "VoiceQualityError":  # unusable recording, not a model failure
+                    voice = ModalityPrediction(session_id=s.id, user_id=user.id, modality="voice",
+                                               status="low_quality", message=str(exc)[:300])
+                else:
+                    voice = ModalityPrediction(session_id=s.id, user_id=user.id, modality="voice", status="error",
+                                               message="Voice emotion inference failed.")
         # Speech-to-text: independent of the voice model.
         t = transcriber.transcribe(path)
         speech = ModalityPrediction(session_id=s.id, user_id=user.id, modality="speech", status=t.status,

@@ -157,3 +157,25 @@ def test_assessment_cross_user(client, auth, face_override):
     h2, _ = register(client)
     assert client.get(f"/api/assessments/{sid}", headers=h2).status_code == 404
     assert client.post(f"/api/assessments/{sid}/complete", headers=h2).status_code == 404
+
+
+def test_unusable_voice_recording_is_low_quality_not_error(client, auth, face_override, stt_override):
+    from app.adapters.voice_mlp import VoiceQualityError
+
+    class Picky:
+        name, version = "voice-mlp", "test"
+
+        def predict(self, path):
+            raise VoiceQualityError("Recording too short (0.4 s); speak for at least 1 s.")
+    voice_slot.override = Picky()
+    try:
+        face_override(FaceExpressionModel())
+        stt_override(Transcriber(fn=lambda p: ("", None), version="fake"))
+        sid = client.post("/api/assessments", headers=auth).json()["id"]
+        r = client.post(f"/api/assessments/{sid}/audio", headers=auth,
+                        files={"audio": ("r.wav", io.BytesIO(b"R" * 5000))}).json()
+        assert r["voice"]["status"] == "low_quality" and "too short" in r["voice"]["message"]
+        c = client.post(f"/api/assessments/{sid}/complete", headers=auth).json()["consolidated"]
+        assert "voice" in c["missing_modalities"]
+    finally:
+        voice_slot.override = None
