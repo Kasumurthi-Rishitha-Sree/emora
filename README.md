@@ -48,7 +48,7 @@ npm run build                              # type-check + production build
 | `PUBLIC_API_URL` | yes | Public backend URL (used in contact-confirmation links) |
 | `PUBLIC_APP_URL` | yes | Public frontend URL |
 | `GEMINI_API_KEY` | for AI | From Google AI Studio. Without it, AI features say "not configured"; everything else works |
-| `GEMINI_MODEL` | no | Default `gemini-2.5-flash` |
+| `GEMINI_MODEL` | no | Default `gemini-3.8-flash` |
 | `EMAIL_PROVIDER` | for SOS | `brevo` (recommended), `resend`, `smtp`, `console` (dev: prints, sends nothing) or `none` |
 | `BREVO_API_KEY` | if brevo | Brevo API key (SMTP & API → API Keys); `EMAIL_FROM` must be a sender verified in Brevo |
 | `EMAIL_FROM` | for SOS | Sender, e.g. `EMORA <alerts@yourdomain.com>` |
