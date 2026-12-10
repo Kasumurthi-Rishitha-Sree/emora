@@ -124,6 +124,8 @@ def _map_exception(exc: Exception) -> GeminiError:
     code = getattr(exc, "code", None)
     if isinstance(code, int):
         if code == 429:
+            if "quota" in str(exc).lower():  # daily / plan quota used up: retrying the same model is pointless
+                return GeminiError("quota_exceeded", "The Gemini usage limit for this model has been reached.")
             return GeminiError("rate_limited", "Gemini rate limit reached. Please try again shortly.")
         if code in (401, 403):
             return GeminiError("auth_error", "Gemini rejected the API key. Check GEMINI_API_KEY.")
@@ -137,6 +139,7 @@ def _map_exception(exc: Exception) -> GeminiError:
 
 
 _TRANSIENT = {"timeout", "rate_limited", "upstream_error"}
+_TRY_ANOTHER_MODEL = _TRANSIENT | {"quota_exceeded"}  # worth trying a different model, not the same one again
 
 
 class GeminiService:
@@ -160,7 +163,7 @@ class GeminiService:
             except Exception as exc:  # noqa: BLE001 - mapped below
                 last = _map_exception(exc)
                 log.warning("gemini call failed model=%s attempt=%d code=%s", model, attempt + 1, last.code)
-                if last.code not in _TRANSIENT or attempt == retries:
+                if last.code not in _TRANSIENT or last.code == "timeout" or attempt == retries:
                     break
                 time.sleep(1.0 if last.code != "rate_limited" else 2.0)
         assert last is not None
@@ -178,7 +181,7 @@ class GeminiService:
                 last = exc
                 # only move on for capacity / availability problems or a missing model, never for bad keys or content
                 missing_model = exc.code == "upstream_error" and "not found" in exc.message.lower()
-                if exc.code not in _TRANSIENT and not missing_model:
+                if exc.code not in _TRY_ANOTHER_MODEL and not missing_model:
                     raise
                 if i + 1 < len(models):
                     log.warning("gemini model %s unavailable (%s); trying %s", m, exc.code, models[i + 1])
@@ -224,10 +227,10 @@ class GeminiService:
                     last = err
                     log.warning("gemini stream failed model=%s attempt=%d code=%s", m, attempt + 1, err.code)
                     missing_model = err.code == "upstream_error" and "not found" in err.message.lower()
-                    if err.code not in _TRANSIENT and not missing_model:
+                    if err.code not in _TRY_ANOTHER_MODEL and not missing_model:
                         raise err
-                    if missing_model:
-                        break
+                    if missing_model or err.code in ("quota_exceeded", "timeout"):
+                        break  # a slow or exhausted model: go straight to the next one
                     if attempt == 0 and i == 0:
                         time.sleep(0.5)
         assert last is not None
@@ -281,7 +284,7 @@ def get_chat_gemini_service() -> GeminiService:
     if _chat_service is None:
         s = get_settings()
         model = s.gemini_chat_model or s.gemini_model
-        client = (GoogleGenAIClient(s.gemini_api_key, model, s.gemini_timeout_seconds, s.gemini_base_url)
+        client = (GoogleGenAIClient(s.gemini_api_key, model, s.gemini_chat_timeout_seconds, s.gemini_base_url)
                   if s.gemini_api_key else None)
         fallbacks = [m.strip() for m in (s.gemini_chat_fallback_models or "").split(",") if m.strip()]
         _chat_service = GeminiService(client, model, fallbacks)
@@ -292,6 +295,6 @@ def gemini_http_error(exc: GeminiError):
     """Map to an API error with an honest, user-facing message."""
     from app.core.errors import APIError
 
-    status = {"not_configured": 503, "timeout": 504, "rate_limited": 429, "auth_error": 503,
+    status = {"not_configured": 503, "timeout": 504, "rate_limited": 429, "quota_exceeded": 429, "auth_error": 503,
               "invalid_output": 502, "blocked": 422}.get(exc.code, 502)
     return APIError(status, f"ai_{exc.code}", exc.message)

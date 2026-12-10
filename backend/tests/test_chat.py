@@ -123,3 +123,23 @@ def test_stream_failure_keeps_user_message_and_reports_error(client, auth):
 
 def test_stream_requires_auth(client):
     assert client.post("/api/chat/stream", json={"message": "hi"}).status_code == 401
+
+
+def test_stream_quota_and_timeout_skip_straight_to_next_model(client, auth):
+    from app.services.gemini import GeminiError
+    fake = StreamingFake({"main": GeminiError("quota_exceeded", "limit"), "slow": GeminiError("timeout", "t"),
+                          "lite": ["Here."]})
+    _use(fake, model="main", fallbacks=("slow", "lite"))
+    ev = _events(client.post("/api/chat/stream", headers=auth, json={"message": "hi"}))
+    assert ev[-1]["type"] == "done" and ev[-1]["model"] == "lite"
+    assert [c["model"] for c in fake.calls] == ["main", "slow", "lite"]  # no wasted retries
+
+
+def test_quota_message_is_recognised():
+    from app.services.gemini import _map_exception
+
+    class E(Exception):
+        code = 429
+
+    assert _map_exception(E("429 RESOURCE_EXHAUSTED. You exceeded your current quota")).code == "quota_exceeded"
+    assert _map_exception(E("429 too many requests")).code == "rate_limited"

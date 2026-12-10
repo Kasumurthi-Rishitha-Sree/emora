@@ -32,7 +32,9 @@ class Settings(BaseSettings):
     gemini_timeout_seconds: float = Field(30.0, alias="GEMINI_TIMEOUT_SECONDS")
     # The companion chat uses a fast model (speed matters more than depth in conversation).
     gemini_chat_model: str = Field("gemini-3.5-flash-lite", alias="GEMINI_CHAT_MODEL")
-    gemini_chat_fallback_models: str = Field("gemini-3.5-flash,gemini-3.8-flash", alias="GEMINI_CHAT_FALLBACK_MODELS")
+    gemini_chat_fallback_models: str = Field("gemini-3.1-flash-lite,gemini-3.5-flash", alias="GEMINI_CHAT_FALLBACK_MODELS")
+    # A conversation should not hang: give up on a model after this long and try the next one.
+    gemini_chat_timeout_seconds: float = Field(12.0, alias="GEMINI_CHAT_TIMEOUT_SECONDS")
     # How much internal reasoning the companion uses: minimal | low | medium | high. Lower = faster replies.
     gemini_chat_thinking: str = Field("low", alias="GEMINI_CHAT_THINKING")
     gemini_voice_thinking: str = Field("minimal", alias="GEMINI_VOICE_THINKING")
