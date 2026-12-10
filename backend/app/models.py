@@ -1,0 +1,277 @@
+"""Database entities. Every user-owned record carries user_id and a timestamp."""
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def new_id() -> str:
+    return str(uuid.uuid4())
+
+
+def _uid_fk() -> Mapped[str]:
+    return mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    # preferences
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata", nullable=False)
+    ai_context_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    nudges_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    max_nudges_per_day: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    quiet_hours_start: Mapped[int] = mapped_column(Integer, default=22, nullable=False)  # local hour 0-23
+    quiet_hours_end: Mapped[int] = mapped_column(Integer, default=8, nullable=False)
+    sos_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class JournalEntry(Base):
+    __tablename__ = "journal_entries"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = _uid_fk()
+    title: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    content: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="draft", nullable=False)  # draft | saved
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    analyses: Mapped[list["JournalAnalysis"]] = relationship(
+        back_populates="entry", cascade="all, delete-orphan", order_by="JournalAnalysis.created_at"
+    )
+    __table_args__ = (Index("ix_journal_user_created", "user_id", "created_at"),)
+
+
+class JournalAnalysis(Base):
+    """One AI interpretation of one version of an entry. Never overwritten."""
+
+    __tablename__ = "journal_analyses"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    entry_id: Mapped[str] = mapped_column(String(36), ForeignKey("journal_entries.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = _uid_fk()
+    status: Mapped[str] = mapped_column(String(16), nullable=False)  # completed | failed
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    model: Mapped[str] = mapped_column(String(64), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    entry: Mapped[JournalEntry] = relationship(back_populates="analyses")
+    corrections: Mapped[list["EmotionCorrection"]] = relationship(
+        back_populates="analysis", cascade="all, delete-orphan", order_by="EmotionCorrection.created_at"
+    )
+
+
+class EmotionCorrection(Base):
+    """User feedback on an analysis, stored separately from the AI prediction."""
+
+    __tablename__ = "emotion_corrections"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    analysis_id: Mapped[str] = mapped_column(String(36), ForeignKey("journal_analyses.id", ondelete="CASCADE"), index=True)
+    entry_id: Mapped[str] = mapped_column(String(36), ForeignKey("journal_entries.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = _uid_fk()
+    verdict: Mapped[str] = mapped_column(String(16), nullable=False)  # confirmed | corrected | inaccurate
+    primary_emotion: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    secondary_emotions: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    analysis: Mapped[JournalAnalysis] = relationship(back_populates="corrections")
+
+
+class CheckIn(Base):
+    __tablename__ = "checkins"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = _uid_fk()
+    emotions: Mapped[list] = mapped_column(JSON, nullable=False)
+    intensity: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1..5
+    note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (Index("ix_checkin_user_created", "user_id", "created_at"),)
+
+
+class Conversation(Base):
+    __tablename__ = "conversations"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = _uid_fk()
+    title: Mapped[str] = mapped_column(String(120), default="Conversation", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    messages: Mapped[list["ChatMessage"]] = relationship(
+        back_populates="conversation", cascade="all, delete-orphan", order_by="ChatMessage.created_at"
+    )
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    conversation_id: Mapped[str] = mapped_column(String(36), ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = _uid_fk()
+    role: Mapped[str] = mapped_column(String(16), nullable=False)  # user | assistant
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="ok", nullable=False)  # ok | failed
+    safety_flag: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    conversation: Mapped[Conversation] = relationship(back_populates="messages")
+
+
+class AssessmentSession(Base):
+    __tablename__ = "assessment_sessions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = _uid_fk()
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)  # active | completed
+    assessment_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    consolidated: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    predictions: Mapped[list["ModalityPrediction"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan", order_by="ModalityPrediction.created_at"
+    )
+
+
+class ModalityPrediction(Base):
+    __tablename__ = "modality_predictions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    session_id: Mapped[str] = mapped_column(String(36), ForeignKey("assessment_sessions.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = _uid_fk()
+    modality: Mapped[str] = mapped_column(String(16), nullable=False)  # face | voice | speech
+    status: Mapped[str] = mapped_column(String(24), nullable=False)  # ok | no_face | low_quality | unavailable | error
+    probabilities: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quality: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    transcript: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model_version: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    message: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    session: Mapped[AssessmentSession] = relationship(back_populates="predictions")
+
+
+class StressAssessment(Base):
+    """Results of Stress Evaluator V2. Only written when a real model produced a result."""
+
+    __tablename__ = "stress_assessments"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = _uid_fk()
+    model_version: Mapped[str] = mapped_column(String(80), nullable=False)
+    output: Mapped[dict] = mapped_column(JSON, nullable=False)
+    warnings: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class InterventionInteraction(Base):
+    __tablename__ = "intervention_interactions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = _uid_fk()
+    activity_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    source: Mapped[str] = mapped_column(String(24), nullable=False)  # nudge | wellness | chat
+    action: Mapped[str] = mapped_column(String(16), nullable=False)  # shown | started | completed | dismissed | snoozed
+    reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    snooze_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (Index("ix_intervention_user_created", "user_id", "created_at"),)
+
+
+class TrustedContact(Base):
+    __tablename__ = "trusted_contacts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = _uid_fk()
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    relationship_label: Mapped[str | None] = mapped_column("relationship", String(60), nullable=True)
+    priority: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    notify_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # unverified -> pending (email sent) -> verified
+    verification_status: Mapped[str] = mapped_column(String(16), default="unverified", nullable=False)
+    verification_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    verification_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verification_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (UniqueConstraint("user_id", "email", name="uq_contact_user_email"),)
+
+
+class EmergencyEvent(Base):
+    __tablename__ = "emergency_events"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = _uid_fk()
+    idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    # notifying | notified | partially_notified | failed | no_contacts | cancelled | resolved
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    location_status: Mapped[str] = mapped_column(String(16), default="not_provided", nullable=False)
+    location_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    location_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    location_accuracy_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    attempts: Mapped[list["NotificationAttempt"]] = relationship(
+        back_populates="event", cascade="all, delete-orphan", order_by="NotificationAttempt.created_at"
+    )
+    __table_args__ = (UniqueConstraint("user_id", "idempotency_key", name="uq_event_idempotency"),)
+
+
+class NotificationAttempt(Base):
+    """One notification to one contact for one event (retries update attempt_count)."""
+
+    __tablename__ = "notification_attempts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    event_id: Mapped[str] = mapped_column(String(36), ForeignKey("emergency_events.id", ondelete="CASCADE"), index=True)
+    contact_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("trusted_contacts.id", ondelete="SET NULL"), nullable=True)
+    contact_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    contact_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), default="alert", nullable=False)  # alert | cancellation | resolved
+    channel: Mapped[str] = mapped_column(String(16), default="email", nullable=False)
+    # queued | sending | provider_accepted | failed | not_sent
+    status: Mapped[str] = mapped_column(String(24), default="queued", nullable=False)
+    # unknown | delivered | bounced (only set if the provider reports it)
+    delivery_status: Mapped[str] = mapped_column(String(16), default="unknown", nullable=False)
+    provider: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    provider_message_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    event: Mapped[EmergencyEvent] = relationship(back_populates="attempts")
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
+    action: Mapped[str] = mapped_column(String(60), nullable=False)
+    detail: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

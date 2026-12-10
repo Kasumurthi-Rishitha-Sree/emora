@@ -1,0 +1,215 @@
+import os
+import tempfile
+
+from fastapi import APIRouter, Depends, File, Query, UploadFile
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.errors import APIError, not_found
+from app.core.ratelimit import limiter
+from app.core.timeutil import iso
+from app.db import get_db
+from app.deps import get_current_user
+from app.models import AssessmentSession, ModalityPrediction, User, utcnow
+from app.services.face_model import FaceExpressionModel, get_face_model
+from app.services.fusion import FUSION_VERSION, aggregate_face, describe, fuse
+from app.services.model_registry import VOICE_UNAVAILABLE, voice_slot
+from app.services.safety import safety_payload, screen
+from app.services.transcription import Transcriber, get_transcriber
+
+router = APIRouter(prefix="/api/assessments", tags=["assessments"])
+
+MAX_IMAGE_BYTES = 2 * 1024 * 1024
+MAX_AUDIO_BYTES = 10 * 1024 * 1024
+
+
+def _pred_out(p: ModalityPrediction) -> dict:
+    return {"id": p.id, "modality": p.modality, "status": p.status, "probabilities": p.probabilities,
+            "confidence": p.confidence, "quality": p.quality, "transcript": p.transcript,
+            "model_version": p.model_version, "message": p.message, "created_at": iso(p.created_at)}
+
+
+def _session_out(s: AssessmentSession, include_frames: bool = False) -> dict:
+    preds = s.predictions
+    out = {"id": s.id, "status": s.status, "assessment_version": s.assessment_version,
+           "started_at": iso(s.started_at), "completed_at": iso(s.completed_at),
+           "consolidated": s.consolidated,
+           "audio_results": [_pred_out(p) for p in preds if p.modality in ("voice", "speech")],
+           "face_frames": sum(1 for p in preds if p.modality == "face")}
+    if include_frames:
+        out["face_results"] = [_pred_out(p) for p in preds if p.modality == "face"]
+    return out
+
+
+def _get_session(db: Session, user: User, sid: str) -> AssessmentSession:
+    s = db.get(AssessmentSession, sid)
+    if not s or s.user_id != user.id:
+        raise not_found("Assessment")
+    return s
+
+
+def _require_active(s: AssessmentSession) -> None:
+    if s.status != "active":
+        raise APIError(409, "assessment_closed", "This assessment is already completed. Start a new one.")
+
+
+def model_statuses(face: FaceExpressionModel, transcriber: Transcriber) -> dict:
+    return {
+        "face": {"available": face.available, "version": face.version,
+                 "message": "ready" if face.available else face.unavailable_reason},
+        "voice": voice_slot.status().as_dict(),
+        "speech": {"available": transcriber.available, "version": transcriber.version,
+                   "message": "ready" if transcriber.available else transcriber.unavailable_reason},
+    }
+
+
+@router.get("/models")
+def models(face: FaceExpressionModel = Depends(get_face_model), transcriber: Transcriber = Depends(get_transcriber),
+           _: User = Depends(get_current_user)):
+    return model_statuses(face, transcriber)
+
+
+@router.post("", status_code=201)
+def start(user: User = Depends(get_current_user), db: Session = Depends(get_db),
+          face: FaceExpressionModel = Depends(get_face_model), transcriber: Transcriber = Depends(get_transcriber)):
+    s = AssessmentSession(user_id=user.id, assessment_version=FUSION_VERSION)
+    db.add(s)
+    db.commit()
+    return {**_session_out(s), "models": model_statuses(face, transcriber)}
+
+
+@router.get("")
+def history(limit: int = Query(20, ge=1, le=100), user: User = Depends(get_current_user),
+            db: Session = Depends(get_db)):
+    rows = db.scalars(select(AssessmentSession).where(AssessmentSession.user_id == user.id)
+                      .order_by(AssessmentSession.started_at.desc()).limit(limit)).all()
+    return {"items": [_session_out(s) for s in rows]}
+
+
+@router.get("/{sid}")
+def get_one(sid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _session_out(_get_session(db, user, sid), include_frames=True)
+
+
+@router.post("/{sid}/face-frame")
+def face_frame(sid: str, image: UploadFile = File(...), user: User = Depends(get_current_user),
+               db: Session = Depends(get_db), face: FaceExpressionModel = Depends(get_face_model)):
+    s = _get_session(db, user, sid)
+    _require_active(s)
+    limiter.check(f"frame:{sid}", limit=90, window_seconds=60)
+    data = image.file.read(MAX_IMAGE_BYTES + 1)
+    if len(data) > MAX_IMAGE_BYTES:
+        raise APIError(413, "image_too_large", "Camera frame is too large.")
+    if not data:
+        raise APIError(422, "empty_image", "No image data received.")
+    r = face.predict(data)
+    if r.status == "unavailable":
+        # nothing to store per frame; the model simply is not there
+        return {"status": "unavailable", "message": r.message}
+    p = ModalityPrediction(session_id=s.id, user_id=user.id, modality="face", status=r.status,
+                           probabilities=r.probabilities, confidence=r.confidence, quality=r.quality,
+                           model_version=face.version, message=r.message)
+    db.add(p)
+    db.commit()
+    return _pred_out(p)
+
+
+@router.post("/{sid}/audio")
+def audio(sid: str, audio: UploadFile = File(...), user: User = Depends(get_current_user),
+          db: Session = Depends(get_db), transcriber: Transcriber = Depends(get_transcriber)):
+    s = _get_session(db, user, sid)
+    _require_active(s)
+    limiter.check(f"audio:{user.id}", limit=20, window_seconds=600)
+    data = audio.file.read(MAX_AUDIO_BYTES + 1)
+    if len(data) > MAX_AUDIO_BYTES:
+        raise APIError(413, "audio_too_large", "Recording is too large (max 10 MB).")
+    if len(data) < 1000:
+        raise APIError(422, "audio_too_short", "Recording is empty or too short.")
+    suffix = ".wav" if (audio.content_type or "").endswith("wav") or (audio.filename or "").endswith(".wav") else ".webm"
+    fd, path = tempfile.mkstemp(suffix=suffix)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        # Voice emotion: independent model slot. No model -> explicit "not available", never a guess.
+        adapter = voice_slot.get()
+        if adapter is None:
+            voice = ModalityPrediction(session_id=s.id, user_id=user.id, modality="voice", status="unavailable",
+                                       message=VOICE_UNAVAILABLE)
+        else:
+            try:
+                probs = adapter.predict(path)
+                total = sum(probs.values()) or 1.0
+                probs = {k: round(float(v) / total, 4) for k, v in probs.items()}
+                voice = ModalityPrediction(session_id=s.id, user_id=user.id, modality="voice", status="ok",
+                                           probabilities=probs, confidence=max(probs.values()),
+                                           quality={"source": "voice_adapter"},
+                                           model_version=f"{getattr(adapter, 'name', 'voice')}-{getattr(adapter, 'version', '?')}")
+            except Exception:  # noqa: BLE001
+                voice = ModalityPrediction(session_id=s.id, user_id=user.id, modality="voice", status="error",
+                                           message="Voice emotion inference failed.")
+        # Speech-to-text: independent of the voice model.
+        t = transcriber.transcribe(path)
+        speech = ModalityPrediction(session_id=s.id, user_id=user.id, modality="speech", status=t.status,
+                                    transcript=t.text, model_version=transcriber.version, message=t.message)
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    db.add_all([voice, speech])
+    db.commit()
+    return {"voice": _pred_out(voice), "speech": _pred_out(speech),
+            "safety": safety_payload(screen(speech.transcript or ""))}
+
+
+@router.post("/{sid}/complete")
+def complete(sid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    s = _get_session(db, user, sid)
+    _require_active(s)
+    preds = s.predictions
+    face_frames = [{"status": p.status, "probabilities": p.probabilities, "confidence": p.confidence}
+                   for p in preds if p.modality == "face"]
+    face_agg = aggregate_face(face_frames)
+    voices = [p for p in preds if p.modality == "voice"]
+    ok_voices = [p for p in voices if p.status == "ok" and p.probabilities]
+    if ok_voices:
+        acc: dict[str, float] = {}
+        for p in ok_voices:
+            for k, v in p.probabilities.items():
+                acc[k] = acc.get(k, 0.0) + v / len(ok_voices)
+        voice_agg = {"status": "ok", "probabilities": {k: round(v, 4) for k, v in acc.items()},
+                     "confidence": round(sum(p.confidence or 0 for p in ok_voices) / len(ok_voices), 4),
+                     "quality": 1.0, "recordings": len(ok_voices)}
+    else:
+        voice_agg = {"status": "unavailable" if not voices or all(p.status == "unavailable" for p in voices)
+                     else "error", "message": VOICE_UNAVAILABLE if voice_slot.get() is None
+                     else "no usable voice predictions", "recordings": len(voices)}
+    speeches = [p for p in preds if p.modality == "speech"]
+    transcripts = [p.transcript for p in speeches if p.status == "ok" and p.transcript]
+    if transcripts:
+        speech_agg = {"status": "transcribed", "transcript": " ".join(transcripts),
+                      "message": "speech transcribed; spoken words are not scored for emotion in this version"}
+    else:
+        speech_agg = {"status": speeches[-1].status if speeches else "not_provided",
+                      "message": (speeches[-1].message if speeches else "no recording")}
+    fused = fuse({"face": face_agg, "voice": voice_agg,
+                  "text": {"status": "not_scored", "message": "speech text not scored for emotion"}})
+    available = [m for m, agg in (("face", face_agg), ("voice", voice_agg)) if agg.get("status") == "ok"]
+    if transcripts:
+        available.append("speech")
+    missing = [m for m in ("face", "voice", "speech") if m not in available]
+    consolidated = {
+        "assessment_version": FUSION_VERSION,
+        "modalities": {"face": face_agg, "voice": voice_agg, "speech": speech_agg},
+        "available_modalities": available,
+        "missing_modalities": missing,
+        "fusion": fused,
+        "summary": describe(fused, {}),
+        "source": "rule_based_fusion",
+        "disclaimer": "Rule-based baseline; not a validated measurement or a diagnosis.",
+    }
+    s.consolidated = consolidated
+    s.status = "completed"
+    s.completed_at = utcnow()
+    db.commit()
+    return _session_out(s)

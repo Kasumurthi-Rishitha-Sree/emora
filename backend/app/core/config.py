@@ -1,0 +1,73 @@
+"""Centralised configuration. Every setting comes from environment variables
+(or a local .env file); nothing secret is hard-coded."""
+
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # --- App ---
+    environment: str = Field("development", alias="ENVIRONMENT")
+    app_name: str = "EMORA"
+    public_app_url: str = Field("http://localhost:3000", alias="PUBLIC_APP_URL")
+    public_api_url: str = Field("http://localhost:8000", alias="PUBLIC_API_URL")
+    cors_origins: str = Field("http://localhost:3000,http://127.0.0.1:3000", alias="CORS_ORIGINS")
+
+    # --- Database ---
+    database_url: str = Field("sqlite:///./emora.db", alias="DATABASE_URL")
+
+    # --- Auth ---
+    jwt_secret: str = Field("dev-only-insecure-secret-change-me-in-env", alias="JWT_SECRET")
+    jwt_expire_minutes: int = Field(60 * 24, alias="JWT_EXPIRE_MINUTES")
+
+    # --- Gemini ---
+    gemini_api_key: str | None = Field(None, alias="GEMINI_API_KEY")
+    gemini_model: str = Field("gemini-2.5-flash", alias="GEMINI_MODEL")
+    gemini_timeout_seconds: float = Field(30.0, alias="GEMINI_TIMEOUT_SECONDS")
+
+    # --- Email ---
+    # one of: resend | smtp | console | none
+    email_provider: str = Field("none", alias="EMAIL_PROVIDER")
+    email_from: str | None = Field(None, alias="EMAIL_FROM")
+    resend_api_key: str | None = Field(None, alias="RESEND_API_KEY")
+    smtp_host: str | None = Field(None, alias="SMTP_HOST")
+    smtp_port: int = Field(587, alias="SMTP_PORT")
+    smtp_username: str | None = Field(None, alias="SMTP_USERNAME")
+    smtp_password: str | None = Field(None, alias="SMTP_PASSWORD")
+    smtp_use_tls: bool = Field(True, alias="SMTP_USE_TLS")
+    email_timeout_seconds: float = Field(15.0, alias="EMAIL_TIMEOUT_SECONDS")
+    sos_max_attempts: int = Field(3, alias="SOS_MAX_ATTEMPTS")
+
+    # --- ML models ---
+    face_model_enabled: bool = Field(True, alias="FACE_MODEL_ENABLED")
+    face_model_name: str = Field("trpakov/vit-face-expression", alias="FACE_MODEL_NAME")
+    transcription_enabled: bool = Field(True, alias="TRANSCRIPTION_ENABLED")
+    whisper_model_size: str = Field("base", alias="WHISPER_MODEL_SIZE")
+    # Python import path "package.module:factory" returning a model adapter.
+    # Empty = model not available (no predictions are produced).
+    voice_emotion_adapter: str | None = Field(None, alias="VOICE_EMOTION_ADAPTER")
+    stress_evaluator_adapter: str | None = Field(None, alias="STRESS_EVALUATOR_ADAPTER")
+
+    # --- Maps / support discovery ---
+    overpass_url: str = Field("https://overpass-api.de/api/interpreter", alias="OVERPASS_URL")
+    support_search_timeout_seconds: float = Field(12.0, alias="SUPPORT_SEARCH_TIMEOUT_SECONDS")
+
+    # --- Privacy ---
+    location_retention_days: int = Field(30, alias="LOCATION_RETENTION_DAYS")
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower() == "production"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # type: ignore[call-arg]

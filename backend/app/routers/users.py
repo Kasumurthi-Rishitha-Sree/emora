@@ -1,0 +1,141 @@
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.core.errors import APIError
+from app.core.security import verify_password
+from app.core.timeutil import iso, valid_timezone
+from app.db import get_db
+from app.deps import get_current_user
+from app.models import (
+    AssessmentSession,
+    AuditLog,
+    CheckIn,
+    Conversation,
+    EmergencyEvent,
+    InterventionInteraction,
+    JournalEntry,
+    StressAssessment,
+    TrustedContact,
+    User,
+)
+from app.routers.auth import UserOut, user_out
+from app.services.audit import audit
+
+router = APIRouter(prefix="/api/users", tags=["users"])
+
+
+class PreferencesIn(BaseModel):
+    display_name: str | None = Field(None, min_length=1, max_length=80)
+    timezone: str | None = None
+    ai_context_enabled: bool | None = None
+    nudges_enabled: bool | None = None
+    max_nudges_per_day: int | None = Field(None, ge=0, le=10)
+    quiet_hours_start: int | None = Field(None, ge=0, le=23)
+    quiet_hours_end: int | None = Field(None, ge=0, le=23)
+    sos_message: str | None = Field(None, max_length=500)
+
+    @field_validator("timezone")
+    @classmethod
+    def _tz(cls, v: str | None) -> str | None:
+        if v is not None and not valid_timezone(v):
+            raise ValueError("Unknown timezone")
+        return v
+
+
+class DeleteAccountIn(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
+@router.patch("/me", response_model=UserOut)
+def update_me(body: PreferencesIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    data = body.model_dump(exclude_unset=True)
+    if "display_name" in data and data["display_name"] is not None:
+        data["display_name"] = data["display_name"].strip()
+    for k, v in data.items():
+        if v is None and k != "sos_message":
+            continue
+        setattr(user, k, v)
+    audit(db, user.id, "preferences_updated", fields=sorted(data.keys()))
+    db.commit()
+    return user_out(user)
+
+
+@router.get("/me/export")
+def export_my_data(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Everything EMORA stores about the user, as JSON."""
+
+    def rows(model, order):
+        return list(db.scalars(select(model).where(model.user_id == user.id).order_by(order)))
+
+    journals = []
+    for e in rows(JournalEntry, JournalEntry.created_at):
+        journals.append({
+            "id": e.id, "title": e.title, "content": e.content, "status": e.status,
+            "created_at": iso(e.created_at), "updated_at": iso(e.updated_at),
+            "analyses": [
+                {"id": a.id, "status": a.status, "model": a.model, "prompt_version": a.prompt_version,
+                 "result": a.result, "created_at": iso(a.created_at),
+                 "corrections": [{"verdict": c.verdict, "primary_emotion": c.primary_emotion,
+                                  "secondary_emotions": c.secondary_emotions, "note": c.note,
+                                  "created_at": iso(c.created_at)} for c in a.corrections]}
+                for a in e.analyses
+            ],
+        })
+    conversations = [
+        {"id": c.id, "title": c.title, "created_at": iso(c.created_at),
+         "messages": [{"role": m.role, "content": m.content, "status": m.status, "created_at": iso(m.created_at)}
+                      for m in c.messages]}
+        for c in rows(Conversation, Conversation.created_at)
+    ]
+    data = {
+        "user": user_out(user).model_dump(),
+        "journal_entries": journals,
+        "checkins": [{"emotions": c.emotions, "intensity": c.intensity, "note": c.note, "created_at": iso(c.created_at)}
+                     for c in rows(CheckIn, CheckIn.created_at)],
+        "conversations": conversations,
+        "assessments": [
+            {"id": s.id, "status": s.status, "assessment_version": s.assessment_version,
+             "consolidated": s.consolidated, "started_at": iso(s.started_at), "completed_at": iso(s.completed_at),
+             "modalities": [{"modality": p.modality, "status": p.status, "probabilities": p.probabilities,
+                             "confidence": p.confidence, "transcript": p.transcript, "model_version": p.model_version,
+                             "created_at": iso(p.created_at)} for p in s.predictions]}
+            for s in rows(AssessmentSession, AssessmentSession.started_at)
+        ],
+        "stress_assessments": [{"model_version": s.model_version, "output": s.output, "created_at": iso(s.created_at)}
+                               for s in rows(StressAssessment, StressAssessment.created_at)],
+        "interventions": [{"activity_id": i.activity_id, "action": i.action, "source": i.source,
+                           "reason": i.reason, "created_at": iso(i.created_at)}
+                          for i in rows(InterventionInteraction, InterventionInteraction.created_at)],
+        "trusted_contacts": [{"name": c.name, "email": c.email, "relationship": c.relationship_label,
+                              "priority": c.priority, "notify_enabled": c.notify_enabled,
+                              "verification_status": c.verification_status}
+                             for c in rows(TrustedContact, TrustedContact.priority)],
+        "emergency_events": [
+            {"id": e.id, "status": e.status, "created_at": iso(e.created_at), "location_status": e.location_status,
+             "notifications": [{"contact_email": a.contact_email, "kind": a.kind, "status": a.status,
+                                "delivery_status": a.delivery_status, "attempts": a.attempt_count}
+                               for a in e.attempts]}
+            for e in rows(EmergencyEvent, EmergencyEvent.created_at)
+        ],
+    }
+    audit(db, user.id, "data_exported")
+    db.commit()
+    return data
+
+
+@router.delete("/me", status_code=204)
+def delete_account(body: DeleteAccountIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not verify_password(body.password, user.password_hash):
+        raise APIError(403, "invalid_password", "Password is incorrect.")
+    uid = user.id
+    # Child tables cascade via FK; ORM delete keeps it portable across SQLite/Postgres.
+    for model in (JournalEntry, CheckIn, Conversation, AssessmentSession, StressAssessment,
+                  InterventionInteraction, EmergencyEvent, TrustedContact):
+        for obj in db.scalars(select(model).where(model.user_id == uid)):
+            db.delete(obj)
+    db.execute(delete(AuditLog).where(AuditLog.user_id == uid))
+    db.delete(user)
+    db.add(AuditLog(user_id=None, action="account_deleted", detail=None))
+    db.commit()

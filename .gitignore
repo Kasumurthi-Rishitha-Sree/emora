@@ -29,3 +29,6 @@ venv_stable/
 env_mediapipe/
 env*/
 site-packages/
+backend/emora.db
+.pytest_cache/
+frontend/node_modules/
