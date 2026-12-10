@@ -102,6 +102,27 @@ def test_resend_provider_statuses(monkeypatch):
     assert r.status == "failed" and r.transient is True
 
 
+def test_brevo_provider_statuses(monkeypatch):
+    p = email_mod.BrevoProvider("key", "EMORA <me@gmail.com>", 5)
+    calls = []
+
+    def fake_post(url, json, timeout, headers):
+        calls.append((url, json, headers))
+        return httpx.Response(201, json={"messageId": "<abc@smtp-relay>"})
+    monkeypatch.setattr(email_mod.httpx, "post", fake_post)
+    r = p.send("a@example.com", "s", "t", reply_to="u@example.com")
+    assert r.status == "provider_accepted" and r.message_id == "<abc@smtp-relay>"
+    url, body, headers = calls[0]
+    assert url == "https://api.brevo.com/v3/smtp/email" and headers["api-key"] == "key"
+    assert body["sender"] == {"name": "EMORA", "email": "me@gmail.com"} and body["to"] == [{"email": "a@example.com"}]
+    assert body["replyTo"] == {"email": "u@example.com"} and body["textContent"] == "t"
+    monkeypatch.setattr(email_mod.httpx, "post", lambda *a, **k: httpx.Response(400, json={"message": "sender not valid"}))
+    r = p.send("a@example.com", "s", "t")
+    assert r.status == "failed" and not r.transient and "sender not valid" in r.error
+    monkeypatch.setattr(email_mod.httpx, "post", lambda *a, **k: httpx.Response(503, json={}))
+    assert p.send("a@example.com", "s", "t").transient is True
+
+
 def test_smtp_provider_statuses(monkeypatch):
     class FakeSMTP:
         mode = "ok"

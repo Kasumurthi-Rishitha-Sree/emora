@@ -32,10 +32,11 @@ class Settings(BaseSettings):
     gemini_base_url: str | None = Field(None, alias="GEMINI_BASE_URL")
 
     # --- Email ---
-    # one of: resend | smtp | console | none
+    # one of: brevo | resend | smtp | console | none
     email_provider: str = Field("none", alias="EMAIL_PROVIDER")
     email_from: str | None = Field(None, alias="EMAIL_FROM")
     resend_api_key: str | None = Field(None, alias="RESEND_API_KEY")
+    brevo_api_key: str | None = Field(None, alias="BREVO_API_KEY")
     smtp_host: str | None = Field(None, alias="SMTP_HOST")
     smtp_port: int = Field(587, alias="SMTP_PORT")
     smtp_username: str | None = Field(None, alias="SMTP_USERNAME")

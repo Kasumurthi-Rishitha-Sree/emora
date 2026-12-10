@@ -27,8 +27,8 @@ services:
       - key: GEMINI_MODEL
         value: gemini-2.5-flash
       - key: EMAIL_PROVIDER
-        value: resend
-      - key: RESEND_API_KEY
+        value: brevo         # HTTPS API: Render's free plan blocks SMTP ports 25/465/587
+      - key: BREVO_API_KEY
         sync: false
       - key: EMAIL_FROM
         sync: false

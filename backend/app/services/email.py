@@ -1,6 +1,6 @@
 """Backend email delivery behind one interface.
 
-Providers: resend (HTTP API), smtp (any SMTP server, e.g. Gmail with an App
+Providers: brevo (HTTP API), resend (HTTP API), smtp (any SMTP server, e.g. Gmail with an App
 Password), console (development: prints the email, sends nothing), none.
 
 Status meanings (never inflated):
@@ -102,6 +102,61 @@ class ResendProvider(EmailProvider):
                           transient=transient)
 
 
+def _split_sender(sender: str) -> dict:
+    """'EMORA <a@b.com>' -> {'name': 'EMORA', 'email': 'a@b.com'}"""
+    from email.utils import parseaddr
+
+    name, addr = parseaddr(sender)
+    out = {"email": addr or sender.strip()}
+    if name:
+        out["name"] = name
+    return out
+
+
+class BrevoProvider(EmailProvider):
+    """Brevo transactional email over HTTPS (works where SMTP ports are blocked, e.g. Render's free plan).
+    The sender address must be verified in Brevo (Senders & IPs); no own domain is required."""
+
+    name = "brevo"
+    URL = "https://api.brevo.com/v3/smtp/email"
+
+    def __init__(self, api_key: str, sender: str, timeout: float):
+        self._key, self._from, self._timeout = api_key, sender, timeout
+
+    @property
+    def configured(self) -> bool:
+        return bool(self._key and self._from)
+
+    def send(self, to, subject, text, reply_to=None):
+        payload: dict = {"sender": _split_sender(self._from), "to": [{"email": to}], "subject": subject,
+                         "textContent": text}
+        if reply_to:
+            payload["replyTo"] = {"email": reply_to}
+        try:
+            r = httpx.post(self.URL, json=payload, timeout=self._timeout,
+                           headers={"api-key": self._key, "accept": "application/json"})
+        except httpx.TimeoutException:
+            return SendResult("failed", self.name, error="Email provider timed out.", transient=True)
+        except httpx.HTTPError as exc:
+            return SendResult("failed", self.name, error=f"Could not reach email provider ({type(exc).__name__}).",
+                              transient=True)
+        if r.status_code in (200, 201, 202):
+            mid = None
+            try:
+                mid = r.json().get("messageId")
+            except ValueError:
+                pass
+            return SendResult("provider_accepted", self.name, message_id=mid)
+        detail = ""
+        try:
+            detail = str(r.json().get("message", ""))[:200]
+        except ValueError:
+            pass
+        transient = r.status_code == 429 or r.status_code >= 500
+        return SendResult("failed", self.name, error=f"Provider rejected the email (HTTP {r.status_code}) {detail}".strip(),
+                          transient=transient)
+
+
 class SmtpProvider(EmailProvider):
     name = "smtp"
 
@@ -150,6 +205,8 @@ class SmtpProvider(EmailProvider):
 def build_provider() -> EmailProvider:
     s = get_settings()
     kind = (s.email_provider or "none").lower()
+    if kind == "brevo" and s.brevo_api_key and s.email_from:
+        return BrevoProvider(s.brevo_api_key, s.email_from, s.email_timeout_seconds)
     if kind == "resend" and s.resend_api_key and s.email_from:
         return ResendProvider(s.resend_api_key, s.email_from, s.email_timeout_seconds)
     if kind == "smtp" and s.smtp_host and s.email_from:

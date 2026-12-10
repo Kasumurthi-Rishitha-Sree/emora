@@ -49,7 +49,8 @@ npm run build                              # type-check + production build
 | `PUBLIC_APP_URL` | yes | Public frontend URL |
 | `GEMINI_API_KEY` | for AI | From Google AI Studio. Without it, AI features say "not configured"; everything else works |
 | `GEMINI_MODEL` | no | Default `gemini-2.5-flash` |
-| `EMAIL_PROVIDER` | for SOS | `resend` (recommended), `smtp`, `console` (dev: prints, sends nothing) or `none` |
+| `EMAIL_PROVIDER` | for SOS | `brevo` (recommended), `resend`, `smtp`, `console` (dev: prints, sends nothing) or `none` |
+| `BREVO_API_KEY` | if brevo | Brevo API key (SMTP & API → API Keys); `EMAIL_FROM` must be a sender verified in Brevo |
 | `EMAIL_FROM` | for SOS | Sender, e.g. `EMORA <alerts@yourdomain.com>` |
 | `RESEND_API_KEY` | if resend | Resend API key |
 | `SMTP_HOST` `SMTP_PORT` `SMTP_USERNAME` `SMTP_PASSWORD` `SMTP_USE_TLS` | if smtp | e.g. Gmail: `smtp.gmail.com`, `587`, your address, an **App Password** |
@@ -65,6 +66,7 @@ Frontend: only `VITE_BACKEND_URL`. No secret ever goes into the frontend.
 
 1. **Gemini**: create a key at Google AI Studio and set `GEMINI_API_KEY` on the backend host (Render dashboard). Never in the frontend or in git.
 2. **Email (for SOS + contact confirmation)**, one of:
+   * **Brevo** (recommended): free account, verify your sender address, create an API key, then set `EMAIL_PROVIDER=brevo`, `BREVO_API_KEY`, `EMAIL_FROM=EMORA <you@gmail.com>`. It uses HTTPS, so it also works on Render's free plan, which blocks SMTP ports.
    * **Resend** (recommended): sign up, verify a sending domain, create an API key, then set `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM=EMORA <alerts@your-verified-domain>`. With an unverified domain Resend only delivers to your own address.
    * **Gmail SMTP**: turn on 2-Step Verification, create an App Password, then set `EMAIL_PROVIDER=smtp`, `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USERNAME=you@gmail.com`, `SMTP_PASSWORD=<app password>`, `EMAIL_FROM=you@gmail.com`. Gmail limits daily sending.
 3. **Database**: a Postgres URL (Supabase project → Database → connection string, or the Render Postgres in `render.yaml`).
