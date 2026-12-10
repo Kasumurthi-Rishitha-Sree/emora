@@ -1,6 +1,8 @@
+import json
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -8,7 +10,8 @@ from sqlalchemy.orm import Session
 from app.core.errors import APIError, not_found
 from app.core.ratelimit import limiter
 from app.core.timeutil import iso
-from app.db import get_db
+from app.core.config import get_settings
+from app.db import SessionLocal, get_db
 from app.deps import get_current_user
 from app.models import ChatMessage, Conversation, User, utcnow
 from app.services.companion import build_context_block, build_system, history_contents, suggested_actions
@@ -23,6 +26,7 @@ class ChatIn(BaseModel):
     conversation_id: str | None = None
     mode: Literal["support", "listen"] = "support"
     use_context: bool | None = None
+    voice: bool = False  # spoken conversation: shorter, plain replies
 
 
 def _msg_out(m: ChatMessage) -> dict:
@@ -37,52 +41,101 @@ def _get_conv(db: Session, user: User, conv_id: str) -> Conversation:
     return c
 
 
-@router.post("")
-def send_message(body: ChatIn, user: User = Depends(get_current_user), db: Session = Depends(get_db),
-                 gemini: GeminiService = Depends(get_gemini_service)):
+def _prepare(body: "ChatIn", user: User, db: Session) -> dict:
+    """Validates, saves the user's message (before any AI call) and builds the prompt."""
     text = body.message.strip()
     if not text:
         raise APIError(422, "empty_message", "Message is empty.")
     limiter.check(f"chat:{user.id}", limit=40, window_seconds=600)
-
     if body.conversation_id:
         conv = _get_conv(db, user, body.conversation_id)
     else:
         conv = Conversation(user_id=user.id, title=text[:60])
         db.add(conv)
         db.flush()
-
     flag = screen(text)
     user_msg = ChatMessage(conversation_id=conv.id, user_id=user.id, role="user", content=text, safety_flag=flag)
     db.add(user_msg)
     conv.updated_at = utcnow()
-    db.commit()  # the user's words are saved before calling the AI
+    db.commit()
     db.refresh(conv)
-
     use_ctx = user.ai_context_enabled if body.use_context is None else (body.use_context and user.ai_context_enabled)
     context = build_context_block(db, user) if use_ctx else None
-    system = build_system(user, body.mode, context, flag)
-    contents = history_contents(conv.messages)
-    safety = safety_payload(flag)
+    return {
+        "conv": conv, "user_msg": user_msg, "text": text, "flag": flag, "context": context,
+        "system": build_system(user, body.mode, context, flag, voice=body.voice),
+        "contents": history_contents(conv.messages), "safety": safety_payload(flag),
+    }
+
+
+@router.post("")
+def send_message(body: ChatIn, user: User = Depends(get_current_user), db: Session = Depends(get_db),
+                 gemini: GeminiService = Depends(get_gemini_service)):
+    p = _prepare(body, user, db)
     try:
-        reply, used_model = gemini.generate_text(system=system, contents=contents, temperature=0.85,
-                                                 return_model=True)
+        reply, used_model = gemini.generate_text(system=p["system"], contents=p["contents"], temperature=0.85,
+                                                 return_model=True, thinking=get_settings().gemini_chat_thinking)
     except GeminiError as exc:
         err = gemini_http_error(exc)
-        err.details = {"conversation_id": conv.id, "user_message": _msg_out(user_msg), "safety": safety}
+        err.details = {"conversation_id": p["conv"].id, "user_message": _msg_out(p["user_msg"]), "safety": p["safety"]}
         raise err
-    bot = ChatMessage(conversation_id=conv.id, user_id=user.id, role="assistant", content=reply, model=used_model)
+    bot = ChatMessage(conversation_id=p["conv"].id, user_id=user.id, role="assistant", content=reply, model=used_model)
     db.add(bot)
     db.commit()
     return {
-        "conversation_id": conv.id,
-        "user_message": _msg_out(user_msg),
+        "conversation_id": p["conv"].id,
+        "user_message": _msg_out(p["user_msg"]),
         "assistant_message": _msg_out(bot),
-        "safety": safety,
-        "context_used": bool(context),
-        "suggested_actions": suggested_actions(text, flag),
+        "safety": p["safety"],
+        "context_used": bool(p["context"]),
+        "suggested_actions": suggested_actions(p["text"], p["flag"]),
         "source": "ai_generated",
     }
+
+
+@router.post("/stream")
+def stream_message(body: ChatIn, user: User = Depends(get_current_user), db: Session = Depends(get_db),
+                   gemini: GeminiService = Depends(get_gemini_service)):
+    """Same as POST /api/chat, but the reply arrives as it is generated (newline-delimited JSON):
+    {"type":"start",...} {"type":"delta","text":...}... then {"type":"done",...} or {"type":"error",...}."""
+    p = _prepare(body, user, db)
+    conv_id, user_id = p["conv"].id, user.id
+    head = {"type": "start", "conversation_id": conv_id, "user_message": _msg_out(p["user_msg"]),
+            "safety": p["safety"], "context_used": bool(p["context"])}
+    thinking = get_settings().gemini_chat_thinking
+
+    def events():
+        yield json.dumps(head) + "\n"
+        parts: list[str] = []
+        used_model = gemini.model
+        try:
+            for kind, value in gemini.stream_text(system=p["system"], contents=p["contents"], temperature=0.85,
+                                                  thinking=thinking):
+                if kind == "model":
+                    used_model = value
+                else:
+                    parts.append(value)
+                    yield json.dumps({"type": "delta", "text": value}) + "\n"
+        except GeminiError as exc:
+            err = gemini_http_error(exc)
+            yield json.dumps({"type": "error", "status": err.status_code, "code": err.code, "message": err.message,
+                              "partial": bool(parts)}) + "\n"
+            return
+        reply = "".join(parts).strip()
+        sdb = SessionLocal()  # the request's session may already be closed while streaming
+        try:
+            bot = ChatMessage(conversation_id=conv_id, user_id=user_id, role="assistant", content=reply,
+                              model=used_model)
+            sdb.add(bot)
+            sdb.commit()
+            done = {"type": "done", "assistant_message": _msg_out(bot),
+                    "suggested_actions": suggested_actions(p["text"], p["flag"]), "model": used_model}
+        finally:
+            sdb.close()
+        yield json.dumps(done) + "\n"
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @router.get("/conversations")

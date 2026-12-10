@@ -161,13 +161,78 @@ def crisis(page):
         assert b'"items":[]' in r.read().replace(b" ", b"")
 
 
+@step("B3 chat history: switch back to an earlier conversation")
+def chat_history(page):
+    page.get_by_role("button", name="New conversation").click()
+    expect(page.get_by_text("Let's start fresh")).to_be_visible()
+    page.get_by_role("button", name="Chat history").click()
+    hist = page.get_by_role("dialog", name="Chat history")
+    expect(hist.get_by_text("I'm stressed about my exams")).to_be_visible(timeout=10000)
+    hist.get_by_text("I'm stressed about my exams").click()
+    expect(page.get_by_text(re.compile("test double.*stressed about my exams"))).to_be_visible(timeout=10000)
+
+
+VOICE_FAKES = """
+(() => {
+  window.__spoken = [];
+  window.__srStarts = 0;
+  const lines = ['I feel really stressed about my exams', 'thank you that helps a bit'];
+  class FakeSR {
+    constructor() { this.onresult = null; this.onend = null; this.onerror = null; }
+    start() {
+      const n = window.__srStarts++;
+      const text = lines[n];
+      if (!text) return;  // stays listening silently
+      setTimeout(() => this.onresult && this.onresult({ resultIndex: 0, results: { length: 1, 0: Object.assign([{ transcript: text }], { isFinal: true }) } }), 400);
+    }
+    stop() {} abort() {}
+  }
+  window.SpeechRecognition = FakeSR;
+  window.webkitSpeechRecognition = FakeSR;
+  const synth = { speaking: false, getVoices: () => [], cancel: () => {},
+    speak: (u) => { window.__spoken.push(u.text); setTimeout(() => u.onend && u.onend(), 60); } };
+  Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+})();
+"""
+
+
+@step("B4 hands-free voice conversation: speak, auto-send, spoken reply, keeps listening")
+def voice_chat(page):
+    ctx = page.context.browser.new_context(viewport={"width": 1440, "height": 1000},
+                                           permissions=["microphone", "camera"])
+    ctx.add_init_script(VOICE_FAKES)
+    p2 = ctx.new_page()
+    p2.goto(f"{APP}/login")
+    p2.get_by_placeholder("you@example.com").fill(EMAIL)
+    p2.get_by_placeholder("Enter your password").fill(PASSWORD)
+    p2.locator("form").get_by_role("button", name="Login").click()
+    expect(p2).to_have_url(f"{APP}/dashboard", timeout=10000)
+    p2.goto(f"{APP}/session")
+    p2.get_by_role("button", name="New conversation").click()
+    p2.get_by_role("button", name="Start voice conversation").click()
+    # first utterance is recognised, sent without any click, and answered out loud
+    expect(p2.get_by_text("I feel really stressed about my exams", exact=True)).to_be_visible(timeout=15000)
+    expect(p2.get_by_text(re.compile("test double.*really stressed about my exams"))).to_be_visible(timeout=20000)
+    # then it listens again on its own and handles the second utterance
+    expect(p2.get_by_text("thank you that helps a bit", exact=True)).to_be_visible(timeout=20000)
+    expect(p2.get_by_text(re.compile("test double.*thank you that helps"))).to_be_visible(timeout=20000)
+    p2.wait_for_function("window.__spoken.join(' ').includes('thank you that helps')", timeout=15000)
+    expect(p2.get_by_text("Listening… just talk")).to_be_visible(timeout=10000)
+    spoken = " ".join(p2.evaluate("window.__spoken"))
+    assert "really stressed about my exams" in spoken and "thank you that helps" in spoken, spoken
+    p2.screenshot(path=f"{SHOTS}/12-voice-conversation.png", full_page=True)
+    p2.get_by_role("button", name="End voice chat").click()
+    expect(p2.get_by_role("button", name="Start voice conversation")).to_be_visible()
+    ctx.close()
+
+
 @step("D2 chat while Gemini is down preserves the message")
 def chat_down(page):
     gemini("down")
     try:
         page.get_by_label("Message").fill("are you there?")
         page.get_by_label("Message").press("Enter")
-        expect(page.get_by_text(re.compile("Your message was saved"))).to_be_visible(timeout=30000)
+        expect(page.get_by_text(re.compile("Your message was saved"))).to_be_visible(timeout=40000)
         expect(page.get_by_text("not answered")).to_be_visible()
     finally:
         gemini("ok")
@@ -350,7 +415,8 @@ if __name__ == "__main__":
         page.on("pageerror", lambda e: print("PAGE ERROR:", e, flush=True))
         register(page)
         TOKEN[0] = page.evaluate("localStorage.getItem('emora_token')") or ""
-        for fn in (checkin, journal, reflect, correct, gemini_down_journal, chat, crisis, chat_down, assessment,
+        for fn in (checkin, journal, reflect, correct, gemini_down_journal, chat, crisis, chat_history, voice_chat, chat_down,
+               assessment,
                    insights, wellness, contacts, sos, sos_idem, sos_email_down, isolation, logout):
             fn(page)
         browser.close()

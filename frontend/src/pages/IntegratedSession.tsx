@@ -1,39 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Camera, CameraOff, CheckCircle2, Mic, Send, Volume2, VolumeX, Plus } from 'lucide-react';
-import { assessmentsApi, chatApi, speechApi } from '../api';
+import { Camera, CameraOff, CheckCircle2, Mic } from 'lucide-react';
+import { assessmentsApi } from '../api';
 import { ApiError, errorMessage } from '../api/client';
 import type { AssessmentSession, ModalityPrediction, ModelStatus, Safety } from '../api/types';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
-import { useTextToSpeech } from '../hooks/useTextToSpeech';
 import { useCameraFrames } from '../hooks/useCameraFrames';
 import { useTheme } from '../context/ThemeContext';
-import { useAuth } from '../context/AuthContext';
 import { NeonButton } from '../components/NeonButton';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { EmotionRing } from '../components/EmotionRing';
+import { CompanionChat } from '../components/CompanionChat';
 import { CrisisResources, Meter, Notice, Pill, SourceBadge, Unavailable } from '../components/ui';
 import { convertWebmToWav } from '../utils/audioConverter';
 import { accentHex, borderRgba, emotionColor, glow } from '../utils/theme';
-
-interface Message {
-  role: 'user' | 'assistant';
-  text: string;
-  failed?: boolean;
-}
-
-const CONV_KEY = 'emora_conversation_id';
-
-const ACTION_LINKS: Record<string, { label: string; to: string }> = {
-  breathing: { label: 'Try box breathing', to: '/wellness?activity=box_breathing' },
-  short_break: { label: 'Take a short break', to: '/wellness?activity=short_break' },
-  contact_trusted_person: { label: 'Your trusted contacts', to: '/contacts' },
-  journal: { label: 'Write it in your journal', to: '/journal' },
-  crisis_resources: { label: 'Find professional support', to: '/consultation' },
-  sos: { label: 'Open SOS', to: '/sos' },
-};
 
 const toWavFile = async (blob: Blob) => {
   let wav: Blob = blob;
@@ -44,110 +26,10 @@ const toWavFile = async (blob: Blob) => {
 
 export const IntegratedSession = () => {
   const { colors } = useTheme();
-  const { user } = useAuth();
   const cardStyle = { borderColor: borderRgba(colors), boxShadow: `0 0 20px ${glow(colors, '0.2')}` };
   const hover = { boxShadow: `0 0 30px ${glow(colors, '0.3')}` };
 
-  // ---------------- companion chat ----------------
-  const [messages, setMessages] = useState<Message[]>([{ role: 'assistant', text: "How are you feeling today? What's on your mind?" }]);
-  const [conversationId, setConversationId] = useState<string | null>(() => sessionStorage.getItem(CONV_KEY));
-  const [inputText, setInputText] = useState('');
-  const [mode, setMode] = useState<'support' | 'listen'>('support');
-  const [useContext, setUseContext] = useState(true);
-  const [chatLoading, setChatLoading] = useState(false);
-  const [chatError, setChatError] = useState<string | null>(null);
   const [safety, setSafety] = useState<Safety | null>(null);
-  const [actions, setActions] = useState<string[]>([]);
-  const [voiceEnabled, setVoiceEnabled] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
-  const chatRecorder = useAudioRecorder();
-  const { speak, stop: stopSpeech } = useTextToSpeech();
-  const lastChatBlobRef = useRef<Blob | null>(null);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!conversationId) return;
-    chatApi
-      .conversation(conversationId)
-      .then((c) => c.messages.length && setMessages(c.messages.map((m) => ({ role: m.role, text: m.content }))))
-      .catch(() => {
-        sessionStorage.removeItem(CONV_KEY);
-        setConversationId(null);
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages, chatLoading]);
-
-  useEffect(() => () => stopSpeech(), [stopSpeech]);
-
-  const send = async (text: string) => {
-    if (!text.trim() || chatLoading) return;
-    setMessages((p) => [...p, { role: 'user', text }]);
-    setInputText('');
-    setChatLoading(true);
-    setChatError(null);
-    try {
-      const r = await chatApi.send({ message: text, conversation_id: conversationId, mode, use_context: useContext });
-      setConversationId(r.conversation_id);
-      sessionStorage.setItem(CONV_KEY, r.conversation_id);
-      setMessages((p) => [...p, { role: 'assistant', text: r.assistant_message.content }]);
-      setSafety(r.safety);
-      setActions(r.suggested_actions);
-      if (voiceEnabled) speak(r.assistant_message.content);
-    } catch (err) {
-      setChatError(`${errorMessage(err)} Your message was saved; you can try again.`);
-      setMessages((p) => p.map((m, i) => (i === p.length - 1 ? { ...m, failed: true } : m)));
-      if (err instanceof ApiError) {
-        const d = err.details as { conversation_id?: string; safety?: Safety } | undefined;
-        if (d?.conversation_id) {
-          setConversationId(d.conversation_id);
-          sessionStorage.setItem(CONV_KEY, d.conversation_id);
-        }
-        if (d?.safety) setSafety(d.safety);
-      }
-    } finally {
-      setChatLoading(false);
-    }
-  };
-
-  const retryLast = () => {
-    const last = [...messages].reverse().find((m) => m.role === 'user' && m.failed);
-    if (!last) return;
-    setMessages((p) => p.filter((m) => m !== last));
-    void send(last.text);
-  };
-
-  // voice input for chat: transcribe, then let the user review before sending
-  useEffect(() => {
-    const b = chatRecorder.audioBlob;
-    if (!b || chatRecorder.isRecording || b === lastChatBlobRef.current) return;
-    lastChatBlobRef.current = b;
-    (async () => {
-      setTranscribing(true);
-      setChatError(null);
-      try {
-        const r = await speechApi.transcribe(await toWavFile(b));
-        if (r.status === 'ok' && r.text) setInputText((t) => (t ? `${t} ${r.text}` : r.text || ''));
-        else setChatError(r.message || 'No speech detected.');
-      } catch (err) {
-        setChatError(errorMessage(err));
-      } finally {
-        setTranscribing(false);
-        chatRecorder.reset();
-      }
-    })();
-  }, [chatRecorder.audioBlob, chatRecorder.isRecording, chatRecorder]);
-
-  const newConversation = () => {
-    sessionStorage.removeItem(CONV_KEY);
-    setConversationId(null);
-    setMessages([{ role: 'assistant', text: "Let's start fresh. What's on your mind?" }]);
-    setSafety(null);
-    setActions([]);
-  };
 
   // ---------------- assessment session ----------------
   const [session, setSession] = useState<AssessmentSession | null>(null);
@@ -267,98 +149,7 @@ export const IntegratedSession = () => {
         <div className="grid lg:grid-cols-3 gap-6">
           {/* ---------- companion ---------- */}
           <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} className="bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6 transition-all duration-300" style={cardStyle} whileHover={hover}>
-            <div className="flex items-center justify-between mb-3">
-              <h2 className={`text-2xl font-bold text-${colors.primaryText}`} style={{ color: accentHex(colors) }}>Talk to EMORA</h2>
-              <div className="flex gap-1">
-                <button onClick={newConversation} title="New conversation" className="p-2 rounded-lg border border-slate-700 text-gray-400 hover:text-white">
-                  <Plus size={18} />
-                </button>
-                <button
-                  onClick={() => {
-                    if (voiceEnabled) stopSpeech();
-                    setVoiceEnabled(!voiceEnabled);
-                  }}
-                  className="p-2 rounded-lg border border-slate-700 text-gray-400 hover:text-white"
-                  title={voiceEnabled ? 'Stop reading replies aloud' : 'Read replies aloud'}
-                >
-                  {voiceEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
-                </button>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 mb-3 text-xs">
-              {(['support', 'listen'] as const).map((m) => (
-                <button key={m} onClick={() => setMode(m)} className={`px-3 py-1 rounded-full border ${mode === m ? 'border-cyan-400 text-cyan-200 bg-cyan-400/10' : 'border-slate-700 text-gray-400'}`}>
-                  {m === 'support' ? 'Support me' : 'Just listen'}
-                </button>
-              ))}
-              <label className="flex items-center gap-1 text-gray-400 ml-auto" title="Lets EMORA see the emotions (not the text) of your recent check-ins and journal entries">
-                <input type="checkbox" checked={useContext && !!user?.ai_context_enabled} disabled={!user?.ai_context_enabled} onChange={(e) => setUseContext(e.target.checked)} />
-                use my recent moods
-              </label>
-            </div>
-
-            <div ref={scrollRef} className="h-96 overflow-y-auto mb-4 space-y-3">
-              {messages.map((msg, idx) => (
-                <motion.div
-                  key={idx}
-                  initial={{ opacity: 0, x: msg.role === 'user' ? 20 : -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  className={`p-3 rounded-lg ${msg.role === 'user' ? `bg-${colors.primary}/20 border ml-auto max-w-[80%]` : 'bg-slate-800/50 border border-slate-700 max-w-[90%]'}`}
-                  style={msg.role === 'user' ? { borderColor: colors.primaryGlow } : {}}
-                >
-                  <div className="text-xs text-gray-400 mb-1">
-                    {msg.role === 'user' ? 'You' : 'EMORA'}
-                    {msg.failed && <span className="text-red-300"> · not answered</span>}
-                  </div>
-                  <div className="text-sm whitespace-pre-wrap">{msg.text}</div>
-                </motion.div>
-              ))}
-              {chatLoading && <LoadingSpinner />}
-            </div>
-
-            {chatError && <ErrorDisplay message={chatError} onRetry={messages.some((m) => m.failed) ? retryLast : () => setChatError(null)} />}
-            {chatRecorder.error && <ErrorDisplay message={chatRecorder.error} onRetry={() => chatRecorder.reset()} />}
-            {actions.length > 0 && (
-              <div className="flex flex-wrap gap-2 mb-3">
-                {actions.filter((a) => ACTION_LINKS[a]).map((a) => (
-                  <Link key={a} to={ACTION_LINKS[a].to} className="text-xs px-3 py-1 rounded-full border border-slate-600 text-gray-300 hover:border-cyan-400">
-                    {ACTION_LINKS[a].label}
-                  </Link>
-                ))}
-              </div>
-            )}
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void send(inputText.trim());
-              }}
-              className="flex gap-2 mb-2"
-            >
-              <input
-                type="text"
-                value={inputText}
-                maxLength={4000}
-                onChange={(e) => setInputText(e.target.value)}
-                placeholder={transcribing ? 'Transcribing…' : 'Type your message...'}
-                aria-label="Message"
-                className={`flex-1 bg-slate-800/50 border border-slate-700 rounded-lg px-4 py-2 text-sm focus:outline-none focus:border-${colors.primary}`}
-                disabled={chatLoading || chatRecorder.isRecording}
-              />
-              <NeonButton type="submit" disabled={chatLoading || chatRecorder.isRecording || !inputText.trim()}>
-                <Send size={18} />
-              </NeonButton>
-            </form>
-            <NeonButton
-              onClick={chatRecorder.isRecording ? chatRecorder.stopRecording : () => chatRecorder.startRecording(15000)}
-              active={chatRecorder.isRecording}
-              disabled={chatLoading || transcribing || models?.speech.available === false}
-              className="w-full"
-            >
-              <Mic className="inline mr-2" size={18} />
-              {chatRecorder.isRecording ? 'Stop & transcribe' : 'Speak instead'}
-            </NeonButton>
-            {models?.speech.available === false && <p className="text-xs text-gray-500 mt-2">Voice input unavailable: {models.speech.message}</p>}
+            <CompanionChat onSafety={setSafety} speechToTextAvailable={models?.speech.available} />
           </motion.div>
 
           {/* ---------- face ---------- */}

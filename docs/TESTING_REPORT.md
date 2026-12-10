@@ -18,12 +18,12 @@ cd frontend && npm run build && npx eslint src --ext ts,tsx
 
 | Check | Result |
 |---|---|
-| Backend tests (`pytest`) | **64 passed** |
+| Backend tests (`pytest`) | **78 passed** |
 | Migration check (`alembic upgrade` → `alembic check` → `downgrade`, SQLite) | passed |
 | Postgres SQL rendering of the migration (`alembic upgrade head --sql`) | passed (15 tables); not applied to a live Postgres |
 | Frontend type-check + production build (`tsc && vite build`) | passed |
 | ESLint | 0 errors (4 fast-refresh warnings in context files) |
-| Browser end-to-end journeys (Chrome, fake camera/mic, fixed location) | **18 / 18 passed** |
+| Browser end-to-end journeys (Chrome, fake camera/mic, fixed location) | **20 / 20 passed** |
 
 ## Per feature
 
@@ -38,6 +38,9 @@ cd frontend && npm run build && npx eslint src --ext ts,tsx
 | Invalid Gemini JSON, unknown emotions, timeout, rate limit, not configured, empty entry | yes | pytest + E2E (Gemini down) | pass: failure stored, no fake analysis, journal keeps working |
 | User correction stored separately, used in insights | yes | pytest + E2E | pass |
 | Companion chat: history, listen mode, context privacy (no raw journal text), context opt-out | yes | pytest + E2E (test double) | pass. Real Gemini response quality not tested |
+| Streamed replies (word by word), fallback before first word, failure keeps user message | yes | pytest + E2E (test double speaks the real streaming wire format) | pass |
+| Chat history: list, reopen, delete conversations | yes | E2E (reopen) | pass |
+| Hands-free voice conversation: auto-send after a pause, spoken replies, keeps listening, barge-in | yes | E2E with **simulated** speech recognition and speech output | loop passes. **Real microphone recognition, voice quality and barge-in sensitivity need a manual test in Chrome/Safari** |
 | Crisis language → resources, no auto-SOS | yes | pytest + E2E | pass |
 | Chat while Gemini is down keeps the user's message | yes | pytest + E2E | pass |
 | Daily check-ins | yes | pytest + E2E | pass |

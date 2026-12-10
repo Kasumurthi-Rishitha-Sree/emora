@@ -29,6 +29,10 @@ How you talk:
   them to contact emergency services (112 in India) or Tele-MANAS (14416, free, 24x7) right now, and mention they can
   use EMORA's SOS button to alert their trusted contacts. Do not treat it as ordinary conversation."""
 
+VOICE_MODE = """This is a live SPOKEN conversation (your reply is read aloud). Talk like a person on a call:
+1-3 short sentences, everyday spoken language, no lists, no headings, no markdown, no emojis, no URLs.
+Ask at most one short question. It is fine to simply respond warmly without a question."""
+
 LISTEN_MODE = """The person has chosen "just listen" mode: do NOT give advice or suggestions unless they explicitly ask.
 Reflect, validate and stay with them."""
 
@@ -64,8 +68,10 @@ def build_context_block(db: Session, user: User) -> str | None:
     return "CONTEXT (the person's own recent records in EMORA, last 7 days):\n" + "\n".join(lines)
 
 
-def build_system(user: User, mode: str, context: str | None, safety_flag: str | None) -> str:
+def build_system(user: User, mode: str, context: str | None, safety_flag: str | None, voice: bool = False) -> str:
     parts = [BASE_SYSTEM, f"The person's name is {user.display_name}. Use it rarely."]
+    if voice:
+        parts.append(VOICE_MODE)
     if mode == "listen":
         parts.append(LISTEN_MODE)
     if context:

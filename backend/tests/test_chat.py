@@ -56,3 +56,70 @@ def test_crisis_message_flags_safety(client, auth, gemini_client):
     assert "SAFETY" in gemini_client.calls[-1]["system"]
     # never auto-triggers SOS
     assert client.get("/api/sos/events", headers=auth).json()["items"] == []
+
+
+# ---------------- streaming ----------------
+import json as _json  # noqa: E402
+
+from app.main import app as _app  # noqa: E402
+from app.services.gemini import GeminiService, get_gemini_service  # noqa: E402
+
+
+class StreamingFake:
+    def __init__(self, plan):
+        self.plan = plan  # model -> list of chunks, or an Exception
+        self.calls = []
+
+    def generate(self, **kw):
+        raise AssertionError("streaming endpoint must not use generate()")
+
+    def stream(self, *, system, contents, temperature, model=None, thinking=None):
+        self.calls.append({"model": model, "system": system, "thinking": thinking})
+        item = self.plan[model]
+        if isinstance(item, Exception):
+            raise item
+        yield from item
+
+
+def _events(r):
+    return [_json.loads(line) for line in r.text.splitlines() if line.strip()]
+
+
+def _use(fake, model="main", fallbacks=("backup",)):
+    _app.dependency_overrides[get_gemini_service] = lambda: GeminiService(fake, model, list(fallbacks))
+
+
+def test_stream_reply_arrives_in_pieces_and_is_saved(client, auth):
+    fake = StreamingFake({"main": ["Hey, ", "that sounds ", "rough."]})
+    _use(fake)
+    r = client.post("/api/chat/stream", headers=auth, json={"message": "long day", "voice": True})
+    ev = _events(r)
+    assert [e["type"] for e in ev] == ["start", "delta", "delta", "delta", "done"]
+    assert ev[-1]["assistant_message"]["content"] == "Hey, that sounds rough." and ev[-1]["model"] == "main"
+    assert fake.calls[0]["thinking"] == "low" and "SPOKEN conversation" in fake.calls[0]["system"]
+    conv = client.get(f"/api/chat/conversations/{ev[0]['conversation_id']}", headers=auth).json()
+    assert [m["content"] for m in conv["messages"]] == ["long day", "Hey, that sounds rough."]
+
+
+def test_stream_falls_back_before_first_word(client, auth):
+    from app.services.gemini import GeminiError
+    busy = GeminiError("upstream_error", "Gemini is busy or temporarily unavailable.")
+    fake = StreamingFake({"main": busy, "backup": ["Hi there."]})
+    _use(fake)
+    ev = _events(client.post("/api/chat/stream", headers=auth, json={"message": "hello"}))
+    assert ev[-1]["type"] == "done" and ev[-1]["model"] == "backup"
+    assert [c["model"] for c in fake.calls] == ["main", "main", "backup"]
+
+
+def test_stream_failure_keeps_user_message_and_reports_error(client, auth):
+    from app.services.gemini import GeminiError
+    fake = StreamingFake({"main": GeminiError("rate_limited", "x"), "backup": GeminiError("rate_limited", "x")})
+    _use(fake)
+    ev = _events(client.post("/api/chat/stream", headers=auth, json={"message": "anyone there?"}))
+    assert ev[0]["type"] == "start" and ev[-1]["type"] == "error" and ev[-1]["status"] == 429
+    conv = client.get(f"/api/chat/conversations/{ev[0]['conversation_id']}", headers=auth).json()
+    assert [m["content"] for m in conv["messages"]] == ["anyone there?"]  # no fake assistant reply
+
+
+def test_stream_requires_auth(client):
+    assert client.post("/api/chat/stream", json={"message": "hi"}).status_code == 401

@@ -29,7 +29,7 @@ class GeminiError(Exception):
 
 class _Client(Protocol):
     def generate(self, *, system: str, contents: list[dict], json_schema: type[BaseModel] | None,
-                 temperature: float, model: str | None = None) -> str: ...
+                 temperature: float, model: str | None = None, thinking: str | None = None) -> str: ...
 
 
 class GoogleGenAIClient:
@@ -46,20 +46,62 @@ class GoogleGenAIClient:
             opts["base_url"] = base_url
         self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(**opts))
 
-    def generate(self, *, system: str, contents: list[dict], json_schema: type[BaseModel] | None,
-                 temperature: float, model: str | None = None) -> str:
+    _thinking_unsupported: set[str] = set()
+
+    def _config(self, system, json_schema, temperature, model, thinking):
         types = self._types
         cfg: dict[str, Any] = {"system_instruction": system, "temperature": temperature}
         if json_schema is not None:
             cfg["response_mime_type"] = "application/json"
             cfg["response_schema"] = json_schema
-        sdk_contents = [
-            types.Content(role="model" if c["role"] == "assistant" else "user", parts=[types.Part(text=c["text"])])
-            for c in contents
-        ]
-        resp = self._client.models.generate_content(
-            model=model or self._model, contents=sdk_contents, config=types.GenerateContentConfig(**cfg)
-        )
+        if thinking and model not in self._thinking_unsupported:
+            # less internal "thinking" = much faster replies; fine for conversation
+            cfg["thinking_config"] = types.ThinkingConfig(thinking_level=thinking.upper())
+        return types.GenerateContentConfig(**cfg)
+
+    def _contents(self, contents):
+        types = self._types
+        return [types.Content(role="model" if c["role"] == "assistant" else "user", parts=[types.Part(text=c["text"])])
+                for c in contents]
+
+    def _with_thinking_fallback(self, fn, model, thinking):
+        try:
+            return fn(thinking)
+        except Exception as exc:  # noqa: BLE001
+            if thinking and getattr(exc, "code", None) == 400 and "think" in str(exc).lower():
+                log.info("model %s does not accept thinking_level; retrying without it", model)
+                self._thinking_unsupported.add(model)
+                return fn(None)
+            raise
+
+    def stream(self, *, system: str, contents: list[dict], temperature: float, model: str | None = None,
+               thinking: str | None = None):
+        m = model or self._model
+        th = thinking if m not in self._thinking_unsupported else None
+        started = False
+        try:
+            for chunk in self._client.models.generate_content_stream(
+                    model=m, contents=self._contents(contents), config=self._config(system, None, temperature, m, th)):
+                text = getattr(chunk, "text", None)
+                if text:
+                    started = True
+                    yield text
+        except Exception as exc:  # noqa: BLE001
+            # the request is only sent when iterating, so the thinking fallback lives here
+            if th and not started and getattr(exc, "code", None) == 400 and "think" in str(exc).lower():
+                log.info("model %s does not accept thinking_level; retrying without it", m)
+                self._thinking_unsupported.add(m)
+                yield from self.stream(system=system, contents=contents, temperature=temperature, model=m)
+                return
+            raise
+
+    def generate(self, *, system: str, contents: list[dict], json_schema: type[BaseModel] | None,
+                 temperature: float, model: str | None = None, thinking: str | None = None) -> str:
+        m = model or self._model
+        resp = self._with_thinking_fallback(
+            lambda th: self._client.models.generate_content(
+                model=m, contents=self._contents(contents), config=self._config(system, json_schema, temperature, m, th)),
+            m, thinking)
         text = getattr(resp, "text", None)
         if not text:
             reason = None
@@ -144,9 +186,52 @@ class GeminiService:
         raise last
 
     def generate_text(self, *, system: str, contents: list[dict], temperature: float = 0.8,
-                      return_model: bool = False):
-        text, used = self._call(system=system, contents=contents, json_schema=None, temperature=temperature)
+                      return_model: bool = False, thinking: str | None = None):
+        kw = {"thinking": thinking} if thinking else {}
+        text, used = self._call(system=system, contents=contents, json_schema=None, temperature=temperature, **kw)
         return (text.strip(), used) if return_model else text.strip()
+
+    def stream_text(self, *, system: str, contents: list[dict], temperature: float = 0.8,
+                    thinking: str | None = None):
+        """Yields ("model", name) once, then ("delta", text) chunks. Falls back to other models only
+        before the first chunk arrives (never mixes two models in one reply)."""
+        if self._client is None:
+            raise GeminiError("not_configured", "AI features are not configured (GEMINI_API_KEY missing).")
+        if not hasattr(self._client, "stream"):
+            text, used = self._call(system=system, contents=contents, json_schema=None, temperature=temperature)
+            yield ("model", used)
+            yield ("delta", text)
+            return
+        models = [self.model, *self.fallbacks]
+        last: GeminiError | None = None
+        for i, m in enumerate(models):
+            for attempt in range(2 if i == 0 else 1):
+                started = False
+                try:
+                    for piece in self._client.stream(system=system, contents=contents, temperature=temperature,
+                                                     model=m, thinking=thinking):
+                        if not started:
+                            started = True
+                            yield ("model", m)
+                        yield ("delta", piece)
+                    if not started:
+                        raise GeminiError("upstream_error", "Gemini returned an empty response.")
+                    return
+                except Exception as exc:  # noqa: BLE001
+                    err = _map_exception(exc)
+                    if started:  # cut off mid-reply: report, do not switch model
+                        raise err
+                    last = err
+                    log.warning("gemini stream failed model=%s attempt=%d code=%s", m, attempt + 1, err.code)
+                    missing_model = err.code == "upstream_error" and "not found" in err.message.lower()
+                    if err.code not in _TRANSIENT and not missing_model:
+                        raise err
+                    if missing_model:
+                        break
+                    if attempt == 0 and i == 0:
+                        time.sleep(0.5)
+        assert last is not None
+        raise last
 
     def generate_json(self, *, system: str, prompt: str, schema: type[T], temperature: float = 0.3,
                       validate: type[T] | None = None, return_model: bool = False):

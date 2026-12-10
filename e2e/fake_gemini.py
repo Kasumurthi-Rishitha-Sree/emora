@@ -56,6 +56,19 @@ class H(BaseHTTPRequestHandler):
         gc = body.get("generationConfig") or body.get("generation_config") or {}
         json_mode = (gc.get("responseMimeType") or gc.get("response_mime_type")) == "application/json"
         text = reply_for(sysi, body.get("contents", []), json_mode)
+        STATE.setdefault("thinking", []).append(gc.get("thinkingConfig") or gc.get("thinking_config"))
+        if ":streamGenerateContent" in self.path:  # server-sent events, a few words at a time
+            self.send_response(200)
+            self.send_header("content-type", "text/event-stream")
+            self.end_headers()
+            words = text.split(" ")
+            for i in range(0, len(words), 3):
+                piece = " ".join(words[i:i + 3]) + (" " if i + 3 < len(words) else "")
+                chunk = {"candidates": [{"content": {"role": "model", "parts": [{"text": piece}]}}],
+                         "modelVersion": "fake-gemini"}
+                self.wfile.write(f"data: {json.dumps(chunk)}\r\n\r\n".encode())
+                self.wfile.flush()
+            return
         out = {"candidates": [{"content": {"role": "model", "parts": [{"text": text}]}, "finishReason": "STOP"}],
                "modelVersion": "fake-gemini"}
         self.send_response(200)

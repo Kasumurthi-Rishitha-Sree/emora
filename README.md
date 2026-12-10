@@ -49,6 +49,7 @@ npm run build                              # type-check + production build
 | `PUBLIC_APP_URL` | yes | Public frontend URL |
 | `GEMINI_API_KEY` | for AI | From Google AI Studio. Without it, AI features say "not configured"; everything else works |
 | `GEMINI_MODEL` | no | Default `gemini-3.8-flash` |
+| `GEMINI_CHAT_THINKING` | no | How much the companion "thinks" before replying: `minimal`, `low` (default, fast), `medium`, `high` |
 | `GEMINI_FALLBACK_MODELS` | no | Tried in order when the main model is overloaded. Default `gemini-3.5-flash,gemini-3.5-flash-lite` |
 | `EMAIL_PROVIDER` | for SOS | `brevo` (recommended), `resend`, `smtp`, `console` (dev: prints, sends nothing) or `none` |
 | `BREVO_API_KEY` | if brevo | Brevo API key (SMTP & API → API Keys); `EMAIL_FROM` must be a sender verified in Brevo |

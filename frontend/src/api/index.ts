@@ -105,6 +105,7 @@ export const chatApi = {
     data<{ items: { id: string; title: string; updated_at: string }[] }>(apiClient.get('/api/chat/conversations')),
   conversation: (id: string) =>
     data<{ id: string; title: string; messages: ChatMessage[] }>(apiClient.get(`/api/chat/conversations/${id}`)),
+  remove: (id: string) => apiClient.delete(`/api/chat/conversations/${id}`),
 };
 
 export const speechApi = {
