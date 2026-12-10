@@ -20,11 +20,11 @@ def search(lat: float = Query(ge=-90, le=90), lng: float = Query(ge=-180, le=180
     term = {"hospitals": "hospital", "mental_health": "psychiatrist"}.get(kind, "psychologist")
     search_link = f"https://www.google.com/maps/search/{term}/@{lat},{lng},13z"
     try:
-        results = places.search(lat, lng, radius_km, kind)
+        results, source = places.search_detailed(lat, lng, radius_km, kind)
     except places.PlacesError as exc:
         raise APIError(502, "support_search_unavailable", f"{exc} You can still search on the map.",
                        {"map_search_url": search_link, "helplines": CRISIS_RESOURCES})
-    return {"results": results, "kind": kind, "radius_km": radius_km, "source": "OpenStreetMap (Overpass API)",
+    return {"results": results, "kind": kind, "radius_km": radius_km, "source": source,
             "note": "Listings come from OpenStreetMap and may be incomplete or out of date. Call ahead to confirm.",
             "map_search_url": search_link, "helplines": CRISIS_RESOURCES}
 

@@ -87,8 +87,9 @@ export const Consultation = () => {
               className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/10 transition-colors disabled:opacity-50"
             >
               {loading ? <Loader2 className="animate-spin" size={16} /> : <Crosshair size={16} />}
-              {results ? 'Search again' : 'Search near my location'}
+              {loading ? 'Searching…' : results ? 'Search again' : 'Search near my location'}
             </button>
+            {loading && <span className="text-gray-400">Map servers can be slow; this may take up to a minute.</span>}
             <label className="inline-flex items-center gap-2">
               within
               <select

@@ -70,8 +70,9 @@ class Settings(BaseSettings):
     overpass_url: str = Field("https://overpass-api.de/api/interpreter", alias="OVERPASS_URL")
     # Mirrors tried in order when one is overloaded (comma-separated).
     overpass_urls: str | None = Field(
-        "https://overpass-api.de/api/interpreter,https://overpass.kumi.systems/api/interpreter,"
-        "https://overpass.private.coffee/api/interpreter", alias="OVERPASS_URLS")
+        "https://overpass-api.de/api/interpreter,https://maps.mail.ru/osm/tools/overpass/api/interpreter,"
+        "https://overpass.kumi.systems/api/interpreter", alias="OVERPASS_URLS")
+    nominatim_url: str = Field("https://nominatim.openstreetmap.org/search", alias="NOMINATIM_URL")
     support_search_timeout_seconds: float = Field(15.0, alias="SUPPORT_SEARCH_TIMEOUT_SECONDS")
 
     # --- Privacy ---

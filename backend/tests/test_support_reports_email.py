@@ -19,8 +19,9 @@ OVERPASS = {"elements": [
 
 def test_support_search_parses_real_fields_only(client, auth, monkeypatch):
     places._cache.clear()
-    orig = places.search
-    monkeypatch.setattr(places, "search", lambda lat, lng, r, k="all": orig(lat, lng, r, k, fetch=lambda q: OVERPASS))
+    orig = places.search_detailed
+    monkeypatch.setattr(places, "search_detailed",
+                        lambda lat, lng, r, k="all": orig(lat, lng, r, k, fetch=lambda q: OVERPASS))
     r = client.get("/api/support/search?lat=12.9716&lng=77.5946", headers=auth)
     assert r.status_code == 200
     res = r.json()["results"]
@@ -40,10 +41,11 @@ def test_overpass_mirror_failover_and_radius(monkeypatch):
         if "overpass-api.de" in url:
             raise httpx.ReadTimeout("slow")
         assert '["amenity"="hospital"]' in data["data"] and "psychotherapist" not in data["data"]
+        assert "around:" not in data["data"]  # cheap bounding-box query
         return httpx.Response(200, json=OVERPASS)
     monkeypatch.setattr(places.httpx, "post", fake_post)
     res = places.search(12.9716, 77.5946, 2, "hospitals")
-    assert len(tried) == 2 and "kumi" in tried[1]
+    assert len(tried) == 2 and "mail.ru" in tried[1]
     assert all(p["distance_km"] <= 2.05 for p in res)
     far = places.search(12.9716, 77.5946, 1, "hospitals")
     assert [p["name"] for p in far] == []  # nothing within 1 km in the sample
@@ -55,14 +57,62 @@ def test_all_mirrors_down_is_reported(monkeypatch):
     def down(*a, **k):
         raise httpx.ConnectTimeout("x")
     monkeypatch.setattr(places.httpx, "post", down)
-    with pytest.raises(places.PlacesError, match="did not respond"):
+    monkeypatch.setattr(places.httpx, "get", down)
+    monkeypatch.setattr(places.time, "sleep", lambda s: None)
+    with pytest.raises(places.PlacesError, match="did not respond") as e:
         places.search(10.0, 76.0, 5, "all")
+    assert "backup map search failed" in str(e.value)
+
+
+def test_non_json_mirror_reply_is_described(monkeypatch):
+    places._cache.clear()
+
+    def html(url, data, timeout, headers):
+        return httpx.Response(200, headers={"content-type": "text/html"},
+                              text="<html><title>Too many requests</title></html>")
+    monkeypatch.setattr(places.httpx, "post", html)
+    with pytest.raises(places.PlacesError) as e:
+        places._fetch_with_failover("q")
+    assert "text/html" in str(e.value) and "Too many requests" in str(e.value)
+
+
+NOMINATIM = {
+    "hospital": [{"osm_type": "way", "osm_id": 11, "lat": "12.9800", "lon": "77.6000", "category": "amenity",
+                  "type": "hospital", "name": "General Hospital", "address": {"road": "MG Road", "city": "Bengaluru"},
+                  "extratags": {"phone": "+91 80 0000 0000"}}],
+    "psychiatrist": [{"osm_type": "node", "osm_id": 12, "lat": "12.9720", "lon": "77.5950", "category": "office",
+                      "type": "yes", "name": "Calm Mind Psychiatry Centre", "extratags": {}},
+                     {"osm_type": "node", "osm_id": 13, "lat": "12.9721", "lon": "77.5951", "category": "shop",
+                      "type": "bakery", "name": "Sunrise Bakery", "extratags": {}}],
+}
+
+
+def test_falls_back_to_nominatim_when_overpass_down(client, auth, monkeypatch):
+    places._cache.clear()
+
+    def overpass_down(q):
+        raise places.PlacesError("Map data services did not respond (overpass-api.de: ReadTimeout).")
+    orig = places.search_detailed
+    monkeypatch.setattr(places, "search_detailed", lambda lat, lng, r, k="all": orig(
+        lat, lng, r, k, fetch=overpass_down, fallback_fetch=lambda term, box: NOMINATIM.get(term, [])))
+    r = client.get("/api/support/search?lat=12.9716&lng=77.5946&radius_km=5&kind=all", headers=auth)
+    assert r.status_code == 200
+    body = r.json()
+    names = [p["name"] for p in body["results"]]
+    assert names == ["Calm Mind Psychiatry Centre", "General Hospital"]  # nearest first; bakery dropped
+    assert body["results"][0]["mental_health_specific"] is True
+    assert body["results"][1]["category"] == "Hospital" and body["results"][1]["phone"] == "+91 80 0000 0000"
+    assert "Nominatim" in body["source"]
+
+    places._cache.clear()
+    r = client.get("/api/support/search?lat=12.9716&lng=77.5946&radius_km=5&kind=hospitals", headers=auth)
+    assert [p["name"] for p in r.json()["results"]] == ["General Hospital"]
 
 
 def test_support_search_failure_is_honest(client, auth, monkeypatch):
     def down(*a, **k):
         raise places.PlacesError("Map data service returned HTTP 504.")
-    monkeypatch.setattr(places, "search", down)
+    monkeypatch.setattr(places, "search_detailed", down)
     r = client.get("/api/support/search?lat=12.9&lng=77.5", headers=auth)
     assert r.status_code == 502 and "504" in r.json()["error"]["message"]
     assert r.json()["error"]["details"]["helplines"][0]["phone"] == "112"
