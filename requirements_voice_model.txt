@@ -1,0 +1,13 @@
+# Requirements for voice_model.py
+# Audio emotion classification
+
+# Audio Processing
+sounddevice==0.4.6
+soundfile==0.12.1
+
+# Deep Learning
+transformers>=4.35.0
+
+# NumPy (newer version for transformers)
+numpy>=1.24.0
+

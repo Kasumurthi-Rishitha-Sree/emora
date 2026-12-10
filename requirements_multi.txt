@@ -1,0 +1,18 @@
+# Requirements for multi.py (Face Evaluation)
+# Degraded/Stable library versions
+
+# Computer Vision & Face Analysis
+numpy==1.26.4
+mediapipe==0.10.11
+opencv-python==4.9.0.80
+scipy==1.11.4
+Pillow==10.2.0
+
+# Deep Learning
+torch==2.2.2
+transformers==4.46.0
+tensorflow>=2.15.0
+
+# Protobuf (compatible with MediaPipe)
+protobuf<4,>=3.11
+

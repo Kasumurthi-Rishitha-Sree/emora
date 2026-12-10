@@ -1,0 +1,35 @@
+# Core dependencies (Backend API)
+flask==3.0.0
+flask-cors==4.0.0
+fastapi==0.110.0
+uvicorn==0.29.0
+
+# Computer Vision & Face Analysis (CRITICAL VERSIONS)
+numpy==1.26.4
+mediapipe==0.10.11
+opencv-python==4.9.0.80
+scipy==1.11.4
+Pillow==10.2.0
+
+# Deep Learning
+torch==2.2.2
+transformers==4.46.0
+tensorflow>=2.15.0
+
+# Audio Processing
+sounddevice==0.4.6
+soundfile==0.12.1
+faster-whisper==1.0.3
+ctranslate2==4.1.0
+
+# Text-to-Speech
+pyttsx3>=2.90
+
+# Google Gemini API
+google-generativeai>=0.3.0
+
+# Environment & Utilities
+python-dotenv>=1.0.0
+
+# CSV & Data
+pandas>=2.0.0

@@ -1,0 +1,28 @@
+# Requirements for app.py (Flask API Server)
+# Backend API with optional imports
+
+# Core dependencies (Backend API)
+flask==3.0.0
+flask-cors==4.0.0
+fastapi==0.110.0
+uvicorn==0.29.0
+
+# Note: app.py imports from:
+# - multi.py (optional, requires venv_multi)
+# - stress_analyzer.py (optional, requires venv_multi)  
+# - voice_service.py (requires venv_voice_service)
+# - voice_model.py (requires venv_voice_model)
+#
+# Install voice requirements for basic functionality
+# Face endpoints will work only if venv_multi is available
+
+# Voice dependencies (for voice endpoints)
+sounddevice==0.4.6
+soundfile==0.12.1
+faster-whisper==1.0.3
+ctranslate2==4.1.0
+transformers>=4.35.0
+google-generativeai>=0.3.0
+python-dotenv>=1.0.0
+pyttsx3>=2.90
+

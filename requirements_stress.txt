@@ -1,0 +1,10 @@
+# Requirements for stress_analyzer.py
+# Note: This file imports from multi.py, so it needs the same environment
+# Use requirements_multi.txt instead, or install both
+
+# Core dependencies (shared with multi.py)
+numpy==1.26.4
+
+# CSV and data handling (standard library, but listed for clarity)
+# csv, datetime, time, threading are built-in
+

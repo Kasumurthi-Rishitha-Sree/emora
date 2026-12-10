@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-slate-950 text-white;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+}
+
+@layer components {
+  .glass {
+    @apply bg-slate-900/60 backdrop-blur-md border border-cyan-500/30;
+  }
+  
+  .neon-border {
+    @apply border border-cyan-500/30 shadow-[0_0_10px_rgba(0,255,255,0.3)];
+  }
+  
+  .neon-button {
+    @apply px-6 py-3 bg-transparent border-2 border-cyan-400 text-cyan-400 
+           rounded-lg font-semibold transition-all duration-300
+           hover:bg-cyan-400/10 hover:shadow-[0_0_20px_rgba(0,255,255,0.5)] hover:scale-105
+           active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  
+  .neon-button-active {
+    @apply bg-cyan-400/20 border-cyan-400 shadow-[0_0_20px_rgba(0,255,255,0.5)];
+  }
+  
+  .card-glow {
+    @apply glass rounded-2xl p-6 shadow-[0_0_20px_rgba(0,255,255,0.2)] hover:shadow-[0_0_30px_rgba(0,255,255,0.3)] transition-shadow duration-300;
+  }
+}

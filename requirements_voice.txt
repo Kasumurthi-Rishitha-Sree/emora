@@ -1,0 +1,31 @@
+# Voice/API Environment (Newer Libraries)
+# For: voice_service.py, voice_model.py, app.py
+
+# Core dependencies (Backend API)
+flask==3.0.0
+flask-cors==4.0.0
+fastapi==0.110.0
+uvicorn==0.29.0
+
+# Audio Processing
+sounddevice==0.4.6
+soundfile==0.12.1
+faster-whisper==1.0.3
+ctranslate2==4.1.0
+
+# Deep Learning (Newer versions for voice)
+torch>=2.0.0
+transformers>=4.35.0
+
+# Text-to-Speech
+pyttsx3>=2.90
+
+# Google Gemini API
+google-generativeai>=0.3.0
+
+# Environment & Utilities
+python-dotenv>=1.0.0
+
+# CSV & Data
+pandas>=2.0.0
+
