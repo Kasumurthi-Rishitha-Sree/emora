@@ -65,12 +65,13 @@ def send_message(body: ChatIn, user: User = Depends(get_current_user), db: Sessi
     contents = history_contents(conv.messages)
     safety = safety_payload(flag)
     try:
-        reply = gemini.generate_text(system=system, contents=contents, temperature=0.85)
+        reply, used_model = gemini.generate_text(system=system, contents=contents, temperature=0.85,
+                                                 return_model=True)
     except GeminiError as exc:
         err = gemini_http_error(exc)
         err.details = {"conversation_id": conv.id, "user_message": _msg_out(user_msg), "safety": safety}
         raise err
-    bot = ChatMessage(conversation_id=conv.id, user_id=user.id, role="assistant", content=reply, model=gemini.model)
+    bot = ChatMessage(conversation_id=conv.id, user_id=user.id, role="assistant", content=reply, model=used_model)
     db.add(bot)
     db.commit()
     return {

@@ -123,3 +123,28 @@ def test_crisis_language_surfaces_resources(client, auth, gemini_client):
     r = client.post(f"/api/journal/{e['id']}/analyze", headers=auth)
     s = r.json()["safety"]
     assert s["flag"] == "self_harm" and any(x["phone"] == "14416" for x in s["resources"])
+
+
+def test_overloaded_model_falls_back(client, auth, gemini_client):
+    from app.main import app
+    from app.services.gemini import GeminiService, get_gemini_service
+
+    app.dependency_overrides[get_gemini_service] = lambda: GeminiService(gemini_client, "main-model", ["backup-model"])
+    e = _create(client, auth)
+    busy = GeminiError("upstream_error", "Gemini is busy or temporarily unavailable.")
+    gemini_client.responses = [busy, busy, journal_json()]
+    r = client.post(f"/api/journal/{e['id']}/analyze", headers=auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["analysis"]["model"] == "backup-model"
+    assert [c["model"] for c in gemini_client.calls] == ["main-model", "main-model", "backup-model"]
+
+
+def test_bad_key_does_not_fall_back(client, auth, gemini_client):
+    from app.main import app
+    from app.services.gemini import GeminiService, get_gemini_service
+
+    app.dependency_overrides[get_gemini_service] = lambda: GeminiService(gemini_client, "main-model", ["backup-model"])
+    e = _create(client, auth)
+    gemini_client.responses = [GeminiError("auth_error", "bad key")]
+    r = client.post(f"/api/journal/{e['id']}/analyze", headers=auth)
+    assert r.status_code == 503 and len(gemini_client.calls) == 1

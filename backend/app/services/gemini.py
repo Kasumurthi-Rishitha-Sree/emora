@@ -29,7 +29,7 @@ class GeminiError(Exception):
 
 class _Client(Protocol):
     def generate(self, *, system: str, contents: list[dict], json_schema: type[BaseModel] | None,
-                 temperature: float) -> str: ...
+                 temperature: float, model: str | None = None) -> str: ...
 
 
 class GoogleGenAIClient:
@@ -47,7 +47,7 @@ class GoogleGenAIClient:
         self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(**opts))
 
     def generate(self, *, system: str, contents: list[dict], json_schema: type[BaseModel] | None,
-                 temperature: float) -> str:
+                 temperature: float, model: str | None = None) -> str:
         types = self._types
         cfg: dict[str, Any] = {"system_instruction": system, "temperature": temperature}
         if json_schema is not None:
@@ -58,7 +58,7 @@ class GoogleGenAIClient:
             for c in contents
         ]
         resp = self._client.models.generate_content(
-            model=self._model, contents=sdk_contents, config=types.GenerateContentConfig(**cfg)
+            model=model or self._model, contents=sdk_contents, config=types.GenerateContentConfig(**cfg)
         )
         text = getattr(resp, "text", None)
         if not text:
@@ -88,7 +88,7 @@ def _map_exception(exc: Exception) -> GeminiError:
         if code == 404:
             return GeminiError("upstream_error", "Configured Gemini model was not found. Check GEMINI_MODEL.")
         if code >= 500:
-            return GeminiError("upstream_error", "Gemini service error.")
+            return GeminiError("upstream_error", "Gemini is busy or temporarily unavailable. Please try again shortly.")
     if "connect" in name or "network" in name:
         return GeminiError("upstream_error", "Could not reach Gemini.")
     return GeminiError("upstream_error", "Gemini request failed.")
@@ -98,43 +98,67 @@ _TRANSIENT = {"timeout", "rate_limited", "upstream_error"}
 
 
 class GeminiService:
-    def __init__(self, client: _Client | None, model: str):
+    """Calls the primary model; if it is overloaded / unavailable (after one retry), tries the
+    fallback models in order. Every result reports which model actually answered."""
+
+    def __init__(self, client: _Client | None, model: str, fallbacks: list[str] | None = None):
         self._client = client
         self.model = model
+        self.fallbacks = [m for m in (fallbacks or []) if m and m != model]
 
     @property
     def configured(self) -> bool:
         return self._client is not None
 
-    def _call(self, **kwargs) -> str:
-        if self._client is None:
-            raise GeminiError("not_configured", "AI features are not configured (GEMINI_API_KEY missing).")
+    def _call_one(self, model: str, retries: int, **kwargs) -> str:
         last: GeminiError | None = None
-        for attempt in range(2):  # one retry for transient failures only
+        for attempt in range(retries + 1):
             try:
-                return self._client.generate(**kwargs)
+                return self._client.generate(model=model, **kwargs)  # type: ignore[union-attr]
             except Exception as exc:  # noqa: BLE001 - mapped below
                 last = _map_exception(exc)
-                log.warning("gemini call failed attempt=%d code=%s", attempt + 1, last.code)
-                if last.code not in _TRANSIENT or attempt == 1:
+                log.warning("gemini call failed model=%s attempt=%d code=%s", model, attempt + 1, last.code)
+                if last.code not in _TRANSIENT or attempt == retries:
                     break
                 time.sleep(1.0 if last.code != "rate_limited" else 2.0)
         assert last is not None
         raise last
 
-    def generate_text(self, *, system: str, contents: list[dict], temperature: float = 0.8) -> str:
-        return self._call(system=system, contents=contents, json_schema=None, temperature=temperature).strip()
+    def _call(self, **kwargs) -> tuple[str, str]:
+        if self._client is None:
+            raise GeminiError("not_configured", "AI features are not configured (GEMINI_API_KEY missing).")
+        models = [self.model, *self.fallbacks]
+        last: GeminiError | None = None
+        for i, m in enumerate(models):
+            try:
+                return self._call_one(m, 1 if i == 0 else 0, **kwargs), m
+            except GeminiError as exc:
+                last = exc
+                # only move on for capacity / availability problems or a missing model, never for bad keys or content
+                missing_model = exc.code == "upstream_error" and "not found" in exc.message.lower()
+                if exc.code not in _TRANSIENT and not missing_model:
+                    raise
+                if i + 1 < len(models):
+                    log.warning("gemini model %s unavailable (%s); trying %s", m, exc.code, models[i + 1])
+        assert last is not None
+        raise last
+
+    def generate_text(self, *, system: str, contents: list[dict], temperature: float = 0.8,
+                      return_model: bool = False):
+        text, used = self._call(system=system, contents=contents, json_schema=None, temperature=temperature)
+        return (text.strip(), used) if return_model else text.strip()
 
     def generate_json(self, *, system: str, prompt: str, schema: type[T], temperature: float = 0.3,
-                      validate: type[T] | None = None) -> T:
+                      validate: type[T] | None = None, return_model: bool = False):
         """Ask for JSON matching `schema`; validate against `validate` (defaults to schema).
         Invalid output is retried once, then raised as invalid_output."""
         target = validate or schema
         for attempt in range(2):
-            raw = self._call(system=system, contents=[{"role": "user", "text": prompt}], json_schema=schema,
-                             temperature=temperature)
+            raw, used = self._call(system=system, contents=[{"role": "user", "text": prompt}], json_schema=schema,
+                                   temperature=temperature)
             try:
-                return target.model_validate(json.loads(_strip_fences(raw)))
+                value = target.model_validate(json.loads(_strip_fences(raw)))
+                return (value, used) if return_model else value
             except (json.JSONDecodeError, ValidationError, ValueError) as exc:
                 log.warning("gemini invalid json attempt=%d (%s)", attempt + 1, type(exc).__name__)
         raise GeminiError("invalid_output", "The AI returned a response that could not be validated.")
@@ -158,7 +182,8 @@ def get_gemini_service() -> GeminiService:
         s = get_settings()
         client = (GoogleGenAIClient(s.gemini_api_key, s.gemini_model, s.gemini_timeout_seconds, s.gemini_base_url)
                   if s.gemini_api_key else None)
-        _service = GeminiService(client, s.gemini_model)
+        fallbacks = [m.strip() for m in (s.gemini_fallback_models or "").split(",") if m.strip()]
+        _service = GeminiService(client, s.gemini_model, fallbacks)
     return _service
 
 

@@ -138,10 +138,10 @@ def verify_evidence(quotes: list[str], text: str) -> tuple[list[str], int]:
     return kept[:4], dropped
 
 
-def analyze_entry(gemini: GeminiService, title: str, content: str) -> JournalAnalysisResult:
+def analyze_entry(gemini: GeminiService, title: str, content: str) -> tuple[JournalAnalysisResult, str]:
     prompt = f"Journal entry title: {title or '(untitled)'}\n\nJournal entry:\n<<<\n{content}\n>>>"
-    result = gemini.generate_json(system=SYSTEM, prompt=prompt, schema=GeminiJournalRaw,
-                                  validate=JournalAnalysisResult, temperature=0.3)
+    result, used_model = gemini.generate_json(system=SYSTEM, prompt=prompt, schema=GeminiJournalRaw,
+                                              validate=JournalAnalysisResult, temperature=0.3, return_model=True)
     kept, dropped = verify_evidence(result.evidence, content)
     result.evidence = kept
     if dropped:
@@ -149,4 +149,4 @@ def analyze_entry(gemini: GeminiService, title: str, content: str) -> JournalAna
         result.uncertainty = f"{result.uncertainty} {note}".strip() if result.uncertainty else note
     # Secondary must not repeat primary.
     result.secondary_emotions = [e for e in result.secondary_emotions if e != result.primary_emotion]
-    return result
+    return result, used_model

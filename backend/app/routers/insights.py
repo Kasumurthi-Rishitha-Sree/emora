@@ -45,12 +45,12 @@ def ai_summary(days: int = Query(30, ge=1, le=365), user: User = Depends(get_cur
     payload["stress"] = {"available": data["stress"]["available"], "count": data["stress"]["count"]}
     payload["timeline"] = data["timeline"][-31:]
     try:
-        text = gemini.generate_text(system=SUMMARY_SYSTEM,
-                                    contents=[{"role": "user", "text": json.dumps(payload, default=str)}],
-                                    temperature=0.4)
+        text, used_model = gemini.generate_text(system=SUMMARY_SYSTEM,
+                                                contents=[{"role": "user", "text": json.dumps(payload, default=str)}],
+                                                temperature=0.4, return_model=True)
     except GeminiError as exc:
         raise gemini_http_error(exc)
-    return {"summary": text, "source": "ai_generated", "model": gemini.model,
+    return {"summary": text, "source": "ai_generated", "model": used_model,
             "based_on": "aggregated statistics only (no journal text or messages)"}
 
 

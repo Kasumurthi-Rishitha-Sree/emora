@@ -31,8 +31,8 @@ class FakeGeminiClient:
         self.calls: list[dict] = []
         self.default: str | None = "That sounds like a lot to carry today."
 
-    def generate(self, *, system, contents, json_schema, temperature):
-        self.calls.append({"system": system, "contents": contents, "json_schema": json_schema})
+    def generate(self, *, system, contents, json_schema, temperature, model=None):
+        self.calls.append({"system": system, "contents": contents, "json_schema": json_schema, "model": model})
         if self.responses:
             r = self.responses.pop(0)
         else:

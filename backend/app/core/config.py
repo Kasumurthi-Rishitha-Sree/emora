@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     # --- Gemini ---
     gemini_api_key: str | None = Field(None, alias="GEMINI_API_KEY")
     gemini_model: str = Field("gemini-3.8-flash", alias="GEMINI_MODEL")
+    # Tried in order when the main model is overloaded or unavailable. Comma-separated; empty = none.
+    gemini_fallback_models: str = Field("gemini-3.5-flash,gemini-3.5-flash-lite", alias="GEMINI_FALLBACK_MODELS")
     gemini_timeout_seconds: float = Field(30.0, alias="GEMINI_TIMEOUT_SECONDS")
     # Optional: route Gemini calls through a proxy / local test double. Leave empty in production.
     gemini_base_url: str | None = Field(None, alias="GEMINI_BASE_URL")

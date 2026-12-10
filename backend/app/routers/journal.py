@@ -183,7 +183,7 @@ def analyze(entry_id: str, user: User = Depends(get_current_user), db: Session =
 
     limiter.check(f"analyze:{user.id}", limit=30, window_seconds=3600)
     try:
-        result = analyze_entry(gemini, e.title, e.content)
+        result, used_model = analyze_entry(gemini, e.title, e.content)
     except GeminiError as exc:
         db.add(JournalAnalysis(entry_id=e.id, user_id=user.id, status="failed", content_hash=h, model=gemini.model,
                                prompt_version=PROMPT_VERSION, result=None, error_code=exc.code))
@@ -191,7 +191,7 @@ def analyze(entry_id: str, user: User = Depends(get_current_user), db: Session =
         err = gemini_http_error(exc)
         err.details = {"safety": safety} if safety else None
         raise err
-    a = JournalAnalysis(entry_id=e.id, user_id=user.id, status="completed", content_hash=h, model=gemini.model,
+    a = JournalAnalysis(entry_id=e.id, user_id=user.id, status="completed", content_hash=h, model=used_model,
                         prompt_version=PROMPT_VERSION, result=result.model_dump())
     db.add(a)
     db.commit()
