@@ -11,7 +11,7 @@ export const convertWebmToWav = async (audioBlob: Blob): Promise<Blob> => {
           return;
         }
 
-        const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+        const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (!AudioContextClass) {
           reject(new Error('AudioContext not supported in this browser'));
           return;

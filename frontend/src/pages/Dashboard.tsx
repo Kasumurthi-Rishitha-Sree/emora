@@ -1,0 +1,161 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Activity as ActivityIcon, BookOpen, Brain, Flame, HeartPulse, Leaf, ShieldCheck, Smile } from 'lucide-react';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend } from 'recharts';
+import { dashboardApi, wellnessApi, Dashboard as DashboardData } from '../api';
+import { errorMessage } from '../api/client';
+import type { Activity } from '../api/types';
+import { CheckInWidget } from '../components/CheckInWidget';
+import { ErrorDisplay } from '../components/ErrorDisplay';
+import { LoadingSpinner } from '../components/LoadingSpinner';
+import { EmotionChip, GlassCard, Notice, PageShell, Pill, SourceBadge, Unavailable } from '../components/ui';
+import { VALENCE_COLORS, fmtDate } from '../utils/theme';
+
+export const Dashboard = () => {
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [recs, setRecs] = useState<Activity[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [recError, setRecError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    setError(null);
+    dashboardApi.get().then(setData).catch((e) => setError(errorMessage(e)));
+    wellnessApi
+      .recommendations()
+      .then((r) => setRecs(r.items.slice(0, 3)))
+      .catch((e) => setRecError(errorMessage(e)));
+  }, []);
+
+  useEffect(load, [load]);
+
+  if (error) return <PageShell title="Dashboard"><ErrorDisplay message={error} onRetry={load} /></PageShell>;
+  if (!data) return <PageShell title="Dashboard"><LoadingSpinner /></PageShell>;
+
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+
+  return (
+    <PageShell title={`${greet}, ${data.user.display_name}`} subtitle="Your space to check in, reflect and look after yourself.">
+      <div className="grid lg:grid-cols-3 gap-6">
+        <GlassCard title={data.checkin.today ? 'Check in again' : 'Daily check-in'} icon={<Smile size={20} />} className="lg:col-span-2">
+          {data.checkin.latest && (
+            <div className="mb-4 text-sm text-gray-400 flex flex-wrap items-center gap-2">
+              Last check-in {fmtDate(data.checkin.latest.created_at)}:
+              {data.checkin.latest.emotions.map((e) => <EmotionChip key={e} emotion={e} small />)}
+              {data.checkin.latest.intensity && <span>({data.checkin.latest.intensity}/5)</span>}
+            </div>
+          )}
+          <CheckInWidget onSaved={load} />
+        </GlassCard>
+
+        <div className="space-y-6">
+          <GlassCard title="Streak" icon={<Flame size={20} />} delay={0.05}>
+            <div className="text-4xl font-bold text-white">{data.checkin.streak_days}</div>
+            <div className="text-sm text-gray-400">{data.checkin.streak_days === 1 ? 'day' : 'days'} in a row with a check-in</div>
+          </GlassCard>
+          <GlassCard title="Safety net" icon={<ShieldCheck size={20} />} delay={0.1}>
+            {data.safety_net.contacts_ready > 0 ? (
+              <p className="text-sm text-gray-300">
+                {data.safety_net.contacts_ready} confirmed trusted {data.safety_net.contacts_ready === 1 ? 'contact' : 'contacts'} will be alerted if you press SOS.
+              </p>
+            ) : (
+              <Notice tone="warn">
+                {data.safety_net.contacts_total
+                  ? 'Your trusted contacts have not confirmed yet, so SOS cannot alert anyone.'
+                  : 'No trusted contacts yet. Add someone so SOS can alert them.'}
+              </Notice>
+            )}
+            <Link to="/contacts" className="text-sm text-cyan-300 hover:text-cyan-100 underline mt-3 inline-block">Manage trusted contacts</Link>
+          </GlassCard>
+        </div>
+
+        <GlassCard title="This week" icon={<ActivityIcon size={20} />} right={<SourceBadge kind="computed" />} className="lg:col-span-2" delay={0.1}>
+          {data.week.sufficiency.days_with_data === 0 ? (
+            <p className="text-sm text-gray-400">No check-ins or analysed journal entries this week yet.</p>
+          ) : (
+            <>
+              <div className="h-48">
+                <ResponsiveContainer>
+                  <BarChart data={data.week.timeline}>
+                    <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickFormatter={(d) => d.slice(5)} />
+                    <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
+                    <Tooltip contentStyle={{ backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: 8 }} />
+                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                    <Bar dataKey="pleasant" stackId="a" fill={VALENCE_COLORS.pleasant} />
+                    <Bar dataKey="unpleasant" stackId="a" fill={VALENCE_COLORS.unpleasant} />
+                    <Bar dataKey="other" stackId="a" fill={VALENCE_COLORS.other} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              {!data.week.sufficiency.enough_for_trends && (
+                <p className="text-xs text-gray-500 mt-2">Only {data.week.sufficiency.days_with_data} day(s) of data, too few to call it a trend.</p>
+              )}
+              <ul className="mt-3 space-y-1 text-sm text-gray-300">
+                {data.week.observations.map((o) => <li key={o}>• {o}</li>)}
+              </ul>
+            </>
+          )}
+          <Link to="/insights" className="text-sm text-cyan-300 hover:text-cyan-100 underline mt-3 inline-block">Open insights</Link>
+        </GlassCard>
+
+        <GlassCard title="Suggested for you" icon={<Leaf size={20} />} delay={0.15}>
+          {recError && <Notice tone="bad">{recError}</Notice>}
+          {!recs && !recError && <LoadingSpinner />}
+          <div className="space-y-3">
+            {recs?.map((r) => (
+              <Link key={r.activity_id} to={r.link || `/wellness?activity=${r.activity_id}`} className="block p-3 rounded-lg border border-slate-700 hover:border-slate-500 bg-slate-800/40">
+                <div className="font-semibold text-white text-sm">{r.title}</div>
+                <div className="text-xs text-gray-400">{r.reason}</div>
+              </Link>
+            ))}
+          </div>
+        </GlassCard>
+
+        <GlassCard title="Journal" icon={<BookOpen size={20} />} right={<Pill>{data.journal.total} entries</Pill>} className="lg:col-span-2" delay={0.15}>
+          {data.journal.recent.length === 0 ? (
+            <p className="text-sm text-gray-400">You have not written anything yet. Writing for a few minutes can help untangle a busy mind.</p>
+          ) : (
+            <div className="space-y-3">
+              {data.journal.recent.map((j) => (
+                <Link key={j.id} to={`/journal/${j.id}`} className="block p-3 rounded-lg border border-slate-700 hover:border-slate-500 bg-slate-800/40">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-white">{j.title}</span>
+                    <span className="text-xs text-gray-500">{fmtDate(j.updated_at)}</span>
+                  </div>
+                  <div className="text-sm text-gray-400 truncate">{j.preview || '(empty)'}</div>
+                  {j.emotions && (
+                    <div className="flex flex-wrap gap-1 mt-2">
+                      {[j.emotions.primary, ...j.emotions.secondary].map((e) => <EmotionChip key={e} emotion={e} small />)}
+                    </div>
+                  )}
+                </Link>
+              ))}
+            </div>
+          )}
+          <Link to="/journal" className="text-sm text-cyan-300 hover:text-cyan-100 underline mt-3 inline-block">Write in your journal</Link>
+        </GlassCard>
+
+        <div className="space-y-6">
+          <GlassCard title="Last assessment" icon={<Brain size={20} />} delay={0.2}>
+            {data.last_assessment ? (
+              <>
+                <div className="text-xs text-gray-500 mb-2">{fmtDate(data.last_assessment.completed_at)}</div>
+                <p className="text-sm text-gray-300">{data.last_assessment.summary}</p>
+              </>
+            ) : (
+              <p className="text-sm text-gray-400">No assessments yet.</p>
+            )}
+            <Link to="/session" className="text-sm text-cyan-300 hover:text-cyan-100 underline mt-3 inline-block">Start a session</Link>
+          </GlassCard>
+          <GlassCard title="Stress evaluation" icon={<HeartPulse size={20} />} delay={0.25}>
+            {data.stress.available ? (
+              <p className="text-sm text-gray-300">Stress Evaluator V2 ({data.stress.version}) is available.</p>
+            ) : (
+              <Unavailable title={data.stress.message || 'Stress evaluation not available'} message="No validated stress model is connected yet, so no stress score is shown." />
+            )}
+          </GlassCard>
+        </div>
+      </div>
+    </PageShell>
+  );
+};

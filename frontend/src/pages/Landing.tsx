@@ -30,7 +30,7 @@ export const Landing = () => {
           </h1>
           
           <motion.button
-            onClick={() => navigate(isAuthenticated ? '/session' : '/login')}
+            onClick={() => navigate(isAuthenticated ? '/dashboard' : '/login')}
             className="px-12 py-6 text-white text-xl font-bold rounded-full transition-all duration-300 hover:scale-105"
             style={{
               background: theme === 'cyan' 

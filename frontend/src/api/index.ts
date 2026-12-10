@@ -1,0 +1,216 @@
+import apiClient, { tokenStore } from './client';
+import type {
+  Activity,
+  AssessmentSession,
+  AuthResponse,
+  ChatMessage,
+  ChatResponse,
+  CheckIn,
+  Contact,
+  CrisisResource,
+  EmergencyEvent,
+  Insights,
+  JournalAnalysis,
+  JournalEntry,
+  JournalEntrySummary,
+  ModalityPrediction,
+  ModelStatus,
+  Safety,
+  SupportPlace,
+  User,
+  EffectiveEmotions,
+  Correction,
+  Fusion,
+} from './types';
+
+const data = <T,>(p: Promise<{ data: T }>) => p.then((r) => r.data);
+
+export const authApi = {
+  register: (email: string, password: string, display_name: string) =>
+    data<AuthResponse>(
+      apiClient.post('/api/auth/register', {
+        email,
+        password,
+        display_name,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    ),
+  login: (email: string, password: string) => data<AuthResponse>(apiClient.post('/api/auth/login', { email, password })),
+  me: () => data<User>(apiClient.get('/api/auth/me')),
+  logout: () => apiClient.post('/api/auth/logout').catch(() => undefined).finally(() => tokenStore.clear()),
+};
+
+export const usersApi = {
+  update: (patch: Partial<User>) => data<User>(apiClient.patch('/api/users/me', patch)),
+  exportData: () => data<Record<string, unknown>>(apiClient.get('/api/users/me/export')),
+  deleteAccount: (password: string) => apiClient.delete('/api/users/me', { data: { password } }),
+};
+
+export interface Dashboard {
+  user: { display_name: string };
+  checkin: { today: boolean; latest: CheckIn | null; streak_days: number };
+  journal: {
+    total: number;
+    recent: { id: string; title: string; status: string; updated_at: string; preview: string; emotions: EffectiveEmotions | null }[];
+  };
+  last_assessment: null | { id: string; completed_at: string; summary: string; fusion: Fusion | null };
+  stress: ModelStatus;
+  week: {
+    sufficiency: Insights['sufficiency'];
+    checkin_emotions: Insights['checkins']['emotion_frequency'];
+    journal_emotions: Insights['journal']['emotion_frequency'];
+    timeline: Insights['timeline'];
+    observations: string[];
+  };
+  safety_net: { contacts_total: number; contacts_ready: number };
+}
+
+export const dashboardApi = { get: () => data<Dashboard>(apiClient.get('/api/dashboard')) };
+
+export const journalApi = {
+  emotions: () => data<{ emotions: string[] }>(apiClient.get('/api/journal/emotions')),
+  list: (limit = 50, offset = 0) =>
+    data<{ items: JournalEntrySummary[]; total: number }>(apiClient.get('/api/journal', { params: { limit, offset } })),
+  get: (id: string) => data<JournalEntry>(apiClient.get(`/api/journal/${id}`)),
+  create: (body: { title: string; content: string; status: 'draft' | 'saved' }) =>
+    data<JournalEntry>(apiClient.post('/api/journal', body)),
+  update: (id: string, body: { title: string; content: string; status: 'draft' | 'saved'; base_version: number }) =>
+    data<JournalEntry>(apiClient.put(`/api/journal/${id}`, body)),
+  remove: (id: string) => apiClient.delete(`/api/journal/${id}`),
+  analyze: (id: string) =>
+    data<{ analysis: JournalAnalysis; cached: boolean; safety: Safety | null }>(
+      apiClient.post(`/api/journal/${id}/analyze`, null, { timeout: 90000 }),
+    ),
+  feedback: (
+    id: string,
+    analysisId: string,
+    body: { verdict: Correction['verdict']; primary_emotion?: string; secondary_emotions?: string[]; note?: string },
+  ) =>
+    data<{ correction: Correction; analysis: JournalAnalysis; emotions: EffectiveEmotions | null }>(
+      apiClient.post(`/api/journal/${id}/analyses/${analysisId}/feedback`, body),
+    ),
+};
+
+export const checkinsApi = {
+  create: (body: { emotions: string[]; intensity?: number | null; note?: string }) =>
+    data<CheckIn>(apiClient.post('/api/checkins', body)),
+  list: (days = 30) => data<{ items: CheckIn[] }>(apiClient.get('/api/checkins', { params: { days } })),
+  remove: (id: string) => apiClient.delete(`/api/checkins/${id}`),
+};
+
+export const chatApi = {
+  send: (body: { message: string; conversation_id?: string | null; mode: 'support' | 'listen'; use_context?: boolean }) =>
+    data<ChatResponse>(apiClient.post('/api/chat', body, { timeout: 90000 })),
+  conversations: () =>
+    data<{ items: { id: string; title: string; updated_at: string }[] }>(apiClient.get('/api/chat/conversations')),
+  conversation: (id: string) =>
+    data<{ id: string; title: string; messages: ChatMessage[] }>(apiClient.get(`/api/chat/conversations/${id}`)),
+};
+
+export const speechApi = {
+  transcribe: (file: File) => {
+    const fd = new FormData();
+    fd.append('audio', file);
+    return data<{ status: string; text: string | null; message: string | null }>(
+      apiClient.post('/api/speech/transcribe', fd, { timeout: 120000 }),
+    );
+  },
+};
+
+export const assessmentsApi = {
+  models: () =>
+    data<{ face: ModelStatus; voice: ModelStatus; speech: ModelStatus }>(apiClient.get('/api/assessments/models')),
+  start: () => data<AssessmentSession>(apiClient.post('/api/assessments')),
+  list: () => data<{ items: AssessmentSession[] }>(apiClient.get('/api/assessments')),
+  frame: (id: string, blob: Blob) => {
+    const fd = new FormData();
+    fd.append('image', blob, 'frame.jpg');
+    return data<ModalityPrediction | { status: 'unavailable'; message: string }>(
+      apiClient.post(`/api/assessments/${id}/face-frame`, fd, { timeout: 20000 }),
+    );
+  },
+  audio: (id: string, file: File) => {
+    const fd = new FormData();
+    fd.append('audio', file);
+    return data<{ voice: ModalityPrediction; speech: ModalityPrediction; safety: Safety | null }>(
+      apiClient.post(`/api/assessments/${id}/audio`, fd, { timeout: 120000 }),
+    );
+  },
+  complete: (id: string) => data<AssessmentSession>(apiClient.post(`/api/assessments/${id}/complete`)),
+};
+
+export const stressApi = { status: () => data<ModelStatus>(apiClient.get('/api/stress/status')) };
+
+export const insightsApi = {
+  get: (days: number) => data<Insights>(apiClient.get('/api/insights', { params: { days } })),
+  summary: (days: number) =>
+    data<{ summary: string; model: string; based_on: string }>(
+      apiClient.post('/api/insights/summary', null, { params: { days }, timeout: 90000 }),
+    ),
+  pdf: (days: number) =>
+    apiClient.get('/api/reports/pdf', { params: { days }, responseType: 'blob', timeout: 60000 }).then((r) => r.data as Blob),
+};
+
+export const wellnessApi = {
+  recommendations: () =>
+    data<{ items: Activity[]; has_personal_context: boolean; skipped: Record<string, string>; catalog: Activity[] }>(
+      apiClient.get('/api/recommendations'),
+    ),
+  nudge: () => data<{ nudge: Activity | null; reason: string | null }>(apiClient.get('/api/recommendations/nudge')),
+  record: (body: {
+    activity_id: string;
+    action: 'started' | 'completed' | 'dismissed' | 'snoozed';
+    source: 'nudge' | 'wellness' | 'chat' | 'dashboard';
+    reason?: string;
+    snooze_minutes?: number;
+  }) => data<{ id: string }>(apiClient.post('/api/interventions', body)),
+  history: () =>
+    data<{ items: { id: string; activity_id: string; title: string; action: string; source: string; created_at: string }[] }>(
+      apiClient.get('/api/interventions'),
+    ),
+};
+
+export const contactsApi = {
+  list: () =>
+    data<{ items: Contact[]; shared_during_sos: string[]; never_shared: string[] }>(apiClient.get('/api/contacts')),
+  add: (body: { name: string; email: string; relationship?: string; priority?: number; notify_enabled?: boolean }) =>
+    data<Contact>(apiClient.post('/api/contacts', body)),
+  update: (id: string, body: Partial<{ name: string; email: string; relationship: string; priority: number; notify_enabled: boolean }>) =>
+    data<Contact>(apiClient.patch(`/api/contacts/${id}`, body)),
+  remove: (id: string) => apiClient.delete(`/api/contacts/${id}`),
+  resendVerification: (id: string) => data<Contact>(apiClient.post(`/api/contacts/${id}/send-verification`)),
+};
+
+export const sosApi = {
+  readiness: () =>
+    data<{
+      email_provider: string;
+      email_configured: boolean;
+      contacts_total: number;
+      contacts_ready: number;
+      ready_contacts: { name: string; email: string }[];
+      emergency_numbers: CrisisResource[];
+    }>(apiClient.get('/api/sos/readiness')),
+  activate: (
+    idempotencyKey: string,
+    body: { location: { lat: number; lng: number; accuracy_m: number | null } | null; location_status: string },
+  ) =>
+    data<EmergencyEvent>(
+      apiClient.post('/api/sos/activate', body, { headers: { 'Idempotency-Key': idempotencyKey }, timeout: 20000 }),
+    ),
+  get: (id: string) => data<EmergencyEvent>(apiClient.get(`/api/sos/${id}`)),
+  events: () => data<{ items: EmergencyEvent[] }>(apiClient.get('/api/sos/events')),
+  cancel: (id: string) => data<EmergencyEvent>(apiClient.post(`/api/sos/${id}/cancel`)),
+  resolve: (id: string) => data<EmergencyEvent>(apiClient.post(`/api/sos/${id}/resolve`)),
+  retry: (id: string) => data<EmergencyEvent>(apiClient.post(`/api/sos/${id}/retry`)),
+};
+
+export const supportApi = {
+  search: (lat: number, lng: number, radius_km = 5) =>
+    data<{ results: SupportPlace[]; source: string; note: string; map_search_url: string; helplines: CrisisResource[] }>(
+      apiClient.get('/api/support/search', { params: { lat, lng, radius_km }, timeout: 30000 }),
+    ),
+  helplines: () => data<{ helplines: CrisisResource[] }>(apiClient.get('/api/support/helplines')),
+};
+
+export const healthApi = { check: () => data<Record<string, unknown>>(apiClient.get('/health')) };

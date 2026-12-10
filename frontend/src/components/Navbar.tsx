@@ -1,14 +1,18 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Home, Brain, BarChart3, User, LogIn } from 'lucide-react';
+import { Home, Brain, BarChart3, LogIn, LayoutDashboard, BookOpen, Leaf, LifeBuoy, Settings, ShieldAlert } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 
-const navItems = [
-  { path: '/', label: 'Home', icon: Home },
+const publicItems = [{ path: '/', label: 'Home', icon: Home }];
+const privateItems = [
+  { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { path: '/journal', label: 'Journal', icon: BookOpen },
   { path: '/session', label: 'Session', icon: Brain },
-  { path: '/analytics', label: 'Analytics', icon: BarChart3 },
-  { path: '/consultation', label: 'Consultation', icon: User },
+  { path: '/insights', label: 'Insights', icon: BarChart3 },
+  { path: '/wellness', label: 'Wellness', icon: Leaf },
+  { path: '/consultation', label: 'Support', icon: LifeBuoy },
+  { path: '/settings', label: 'Settings', icon: Settings },
 ];
 
 export const Navbar = () => {
@@ -50,17 +54,18 @@ export const Navbar = () => {
             >
               <Brain size={28} />
             </motion.div>
-            <span>Mental Health</span>
+            <span>EMORA</span>
           </Link>
-          <div className="flex items-center gap-2">
-            {navItems.map((item) => {
+          <div className="flex items-center gap-1 lg:gap-2 overflow-x-auto">
+            {(isAuthenticated ? [...publicItems, ...privateItems] : publicItems).map((item) => {
               const Icon = item.icon;
               const isActive = location.pathname === item.path;
               return (
                 <Link
                   key={item.path}
                   to={item.path}
-                  className={`px-4 py-2 rounded-lg transition-all flex items-center gap-2 ${
+                  title={item.label}
+                  className={`px-3 py-2 rounded-lg transition-all flex items-center gap-2 shrink-0 ${
                     isActive
                       ? `bg-${colors.primary}/20 border`
                       : 'text-gray-400'
@@ -86,15 +91,25 @@ export const Navbar = () => {
                   }}
                 >
                   <Icon size={18} />
-                  <span className="hidden md:inline">{item.label}</span>
+                  <span className="hidden xl:inline">{item.label}</span>
                 </Link>
               );
             })}
+            {isAuthenticated && (
+              <Link
+                to="/sos"
+                title="SOS: alert your trusted contacts"
+                className="px-3 py-2 rounded-lg flex items-center gap-2 shrink-0 font-bold border border-red-500/60 text-red-300 bg-red-500/10 hover:bg-red-500/20 transition-colors"
+              >
+                <ShieldAlert size={18} />
+                <span>SOS</span>
+              </Link>
+            )}
             {isAuthenticated ? (
               <>
-                <span className="text-sm text-gray-400 hidden md:inline">{user?.username}</span>
+                <span className="text-sm text-gray-400 hidden 2xl:inline">{user?.display_name}</span>
                 <button
-                  onClick={logout}
+                  onClick={() => void logout()}
                   className="px-4 py-2 rounded-lg transition-all flex items-center gap-2 text-gray-400 hover:text-red-400"
                   style={{
                     color: '#9ca3af',
@@ -107,7 +122,7 @@ export const Navbar = () => {
                   }}
                 >
                   <LogIn size={18} />
-                  <span className="hidden md:inline">Logout</span>
+                  <span className="hidden xl:inline">Logout</span>
                 </button>
               </>
             ) : (

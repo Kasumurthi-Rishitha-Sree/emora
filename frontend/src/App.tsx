@@ -1,76 +1,63 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { useEffect } from 'react';
-import { StressProvider, useStressContext } from './context/StressContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { LocationProvider } from './context/LocationContext';
 import { Navbar } from './components/Navbar';
+import { NudgePopup } from './components/NudgePopup';
+import { LoadingSpinner } from './components/LoadingSpinner';
 import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
-import { IntegratedSession } from './pages/IntegratedSession';
-import { StressAnalytics } from './pages/StressAnalytics';
-import { Consultation } from './pages/Consultation';
-import { EmergencyPopup } from './components/EmergencyPopup';
+
+const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
+const Journal = lazy(() => import('./pages/Journal').then((m) => ({ default: m.Journal })));
+const IntegratedSession = lazy(() => import('./pages/IntegratedSession').then((m) => ({ default: m.IntegratedSession })));
+const Insights = lazy(() => import('./pages/Insights').then((m) => ({ default: m.Insights })));
+const Wellness = lazy(() => import('./pages/Wellness').then((m) => ({ default: m.Wellness })));
+const Consultation = lazy(() => import('./pages/Consultation').then((m) => ({ default: m.Consultation })));
+const Contacts = lazy(() => import('./pages/Contacts').then((m) => ({ default: m.Contacts })));
+const Sos = lazy(() => import('./pages/Sos').then((m) => ({ default: m.Sos })));
+const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, initializing } = useAuth();
+  if (initializing) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <LoadingSpinner />
+      </div>
+    );
+  }
   return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace />;
 };
 
-const EmergencyLayer = () => {
-  const { emergencyState, acknowledgeEmergency, userLocation, requestLocation, latestStress } = useStressContext();
-
-  useEffect(() => {
-    if (emergencyState.isActive) {
-      requestLocation();
-    }
-  }, [emergencyState.isActive, requestLocation]);
-
-  return (
-    <EmergencyPopup
-      isOpen={emergencyState.isActive}
-      severity={emergencyState.severity}
-      stressLevel={emergencyState.stressValue ?? latestStress ?? 0}
-      onClose={acknowledgeEmergency}
-      onRequestLocation={requestLocation}
-      userLocation={userLocation}
-    />
-  );
-};
+const P = (el: React.ReactNode) => <ProtectedRoute>{el}</ProtectedRoute>;
 
 function AppRoutes() {
+  const { isAuthenticated } = useAuth();
   return (
     <Router>
       <div className="min-h-screen bg-gradient-to-b from-slate-900 via-slate-950 to-black">
         <Navbar />
-        <EmergencyLayer />
+        {isAuthenticated && <NudgePopup />}
+        <Suspense fallback={<div className="py-24"><LoadingSpinner /></div>}>
         <Routes>
-          <Route path="/login" element={<Login />} />
           <Route path="/" element={<Landing />} />
-          <Route
-            path="/session"
-            element={
-              <ProtectedRoute>
-                <IntegratedSession />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/analytics"
-            element={
-              <ProtectedRoute>
-                <StressAnalytics />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/consultation"
-            element={
-              <ProtectedRoute>
-                <Consultation />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/login" element={<Login />} />
+          <Route path="/dashboard" element={P(<Dashboard />)} />
+          <Route path="/journal" element={P(<Journal />)} />
+          <Route path="/journal/:entryId" element={P(<Journal />)} />
+          <Route path="/session" element={P(<IntegratedSession />)} />
+          <Route path="/insights" element={P(<Insights />)} />
+          <Route path="/analytics" element={<Navigate to="/insights" replace />} />
+          <Route path="/wellness" element={P(<Wellness />)} />
+          <Route path="/consultation" element={P(<Consultation />)} />
+          <Route path="/contacts" element={P(<Contacts />)} />
+          <Route path="/sos" element={P(<Sos />)} />
+          <Route path="/settings" element={P(<Settings />)} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </div>
     </Router>
   );
@@ -80,9 +67,9 @@ function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <StressProvider>
+        <LocationProvider>
           <AppRoutes />
-        </StressProvider>
+        </LocationProvider>
       </AuthProvider>
     </ThemeProvider>
   );

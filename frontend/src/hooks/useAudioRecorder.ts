@@ -79,7 +79,7 @@ export const useAudioRecorder = () => {
       };
 
       mediaRecorder.onerror = (event) => {
-        const errorEvent = event as any;
+        const errorEvent = event as Event & { error?: { message?: string } };
         const errorMessage = errorEvent.error?.message || 'Recording error occurred';
         setError(errorMessage);
         setIsRecording(false);
