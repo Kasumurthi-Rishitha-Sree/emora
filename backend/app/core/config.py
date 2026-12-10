@@ -68,7 +68,11 @@ class Settings(BaseSettings):
 
     # --- Maps / support discovery ---
     overpass_url: str = Field("https://overpass-api.de/api/interpreter", alias="OVERPASS_URL")
-    support_search_timeout_seconds: float = Field(12.0, alias="SUPPORT_SEARCH_TIMEOUT_SECONDS")
+    # Mirrors tried in order when one is overloaded (comma-separated).
+    overpass_urls: str | None = Field(
+        "https://overpass-api.de/api/interpreter,https://overpass.kumi.systems/api/interpreter,"
+        "https://overpass.private.coffee/api/interpreter", alias="OVERPASS_URLS")
+    support_search_timeout_seconds: float = Field(15.0, alias="SUPPORT_SEARCH_TIMEOUT_SECONDS")
 
     # --- Privacy ---
     location_retention_days: int = Field(30, alias="LOCATION_RETENTION_DAYS")

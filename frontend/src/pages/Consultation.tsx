@@ -12,29 +12,45 @@ const HELPLINES: CrisisResource[] = [
   { name: 'Tele-MANAS (alternate)', phone: '1-800-891-4416', note: 'Toll-free, 20+ languages' },
 ];
 
+const KINDS = [
+  { id: 'all', label: 'All nearby' },
+  { id: 'mental_health', label: 'Psychiatrists & therapists' },
+  { id: 'hospitals', label: 'Hospitals' },
+] as const;
+type Kind = (typeof KINDS)[number]['id'];
+
 export const Consultation = () => {
-  const { location, requestLocation } = useUserLocation();
+  const { requestLocation } = useUserLocation();
   const [radius, setRadius] = useState(5);
+  const [kind, setKind] = useState<Kind>('all');
+  const [searchedAt, setSearchedAt] = useState<{ lat: number; lng: number; accuracy: number | null } | null>(null);
   const [results, setResults] = useState<SupportPlace[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [mapSearch, setMapSearch] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const search = async () => {
+  const search = async (opts: { radius?: number; kind?: Kind; reuseLocation?: boolean } = {}) => {
+    const r = opts.radius ?? radius;
+    const kd = opts.kind ?? kind;
     setError(null);
     setLoading(true);
     try {
-      const loc = location.status === 'granted' && location.lat !== null ? location : await requestLocation();
+      // live location: asked fresh for every new search (reused only when you just change the filters)
+      const loc =
+        opts.reuseLocation && searchedAt
+          ? { status: 'granted' as const, lat: searchedAt.lat, lng: searchedAt.lng, accuracy: searchedAt.accuracy, error: null }
+          : await requestLocation(10000, true);
       if (loc.status !== 'granted' || loc.lat === null || loc.lng === null) {
         setError(loc.error || 'Location is needed to find nearby support.');
         setMapSearch('https://www.google.com/maps/search/psychiatrist+near+me');
         return;
       }
-      const r = await supportApi.search(loc.lat, loc.lng, radius);
-      setResults(r.results);
-      setNote(`${r.note} Source: ${r.source}.`);
-      setMapSearch(r.map_search_url);
+      setSearchedAt({ lat: loc.lat, lng: loc.lng, accuracy: loc.accuracy });
+      const res = await supportApi.search(loc.lat, loc.lng, r, kd);
+      setResults(res.results);
+      setNote(`${res.note} Source: ${res.source}.`);
+      setMapSearch(res.map_search_url);
     } catch (err) {
       setError(errorMessage(err));
       if (err instanceof ApiError && err.details?.map_search_url) setMapSearch(err.details.map_search_url as string);
@@ -49,7 +65,21 @@ export const Consultation = () => {
       <div className="container mx-auto max-w-7xl">
         <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="mb-8">
           <h1 className="text-4xl font-bold mb-4 text-cyan-400">Professional Support</h1>
-          <p className="text-gray-400">Find mental health professionals, clinics and hospitals near you.</p>
+          <p className="text-gray-400">Find psychiatrists, psychologists, therapists, clinics and hospitals near your current location.</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {KINDS.map((k) => (
+              <button
+                key={k.id}
+                onClick={() => {
+                  setKind(k.id);
+                  if (searchedAt) void search({ kind: k.id, reuseLocation: true });
+                }}
+                className={`px-3 py-1.5 rounded-full border text-sm ${kind === k.id ? 'border-cyan-400 text-cyan-200 bg-cyan-400/10' : 'border-slate-700 text-gray-400 hover:border-slate-500'}`}
+              >
+                {k.label}
+              </button>
+            ))}
+          </div>
           <div className="mt-4 flex flex-wrap gap-3 items-center text-sm text-gray-300">
             <button
               onClick={() => void search()}
@@ -61,15 +91,28 @@ export const Consultation = () => {
             </button>
             <label className="inline-flex items-center gap-2">
               within
-              <select value={radius} onChange={(e) => setRadius(Number(e.target.value))} className="bg-slate-800/60 border border-slate-700 rounded-lg px-2 py-1">
-                {[2, 5, 10, 25].map((r) => (
+              <select
+                value={radius}
+                aria-label="Search distance"
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setRadius(v);
+                  if (searchedAt) void search({ radius: v, reuseLocation: true });
+                }}
+                className="bg-slate-800/60 border border-slate-700 rounded-lg px-2 py-1"
+              >
+                {[1, 2, 5, 10, 15, 25].map((r) => (
                   <option key={r} value={r}>
                     {r} km
                   </option>
                 ))}
               </select>
             </label>
-            {location.status === 'granted' && <span className="text-gray-400">Location used once for this search; it is not stored.</span>}
+            {searchedAt && (
+              <span className="text-gray-400">
+                Your location{searchedAt.accuracy ? ` (±${Math.round(searchedAt.accuracy)} m)` : ''} is used only for this search and is not stored.
+              </span>
+            )}
           </div>
           {error && <div className="mt-3 text-sm text-red-300">{error}</div>}
           {note && results && <div className="mt-3 text-xs text-gray-500">{note}</div>}
@@ -81,9 +124,14 @@ export const Consultation = () => {
         </motion.div>
 
         {results && results.length === 0 && (
-          <div className="mb-12 text-gray-400">No listed providers were found within {radius} km. Try a larger radius or the map search link.</div>
+          <div className="mb-12 text-gray-400">Nothing listed within {radius} km. Try a larger distance, or use the Google Maps link above.</div>
         )}
 
+        {results && results.length > 0 && (
+          <div className="text-sm text-gray-400 mb-3">
+            {results.length} place{results.length === 1 ? '' : 's'} within {radius} km, nearest first
+          </div>
+        )}
         {results && results.length > 0 && (
           <div className="grid md:grid-cols-3 gap-6 mb-12">
             {results.map((p, idx) => (
@@ -101,8 +149,9 @@ export const Consultation = () => {
                   <div>
                     <h3 className="text-lg font-semibold text-white">{p.name}</h3>
                     <p className="text-sm text-gray-400">
-                      {p.category} · {p.distance_km} km
+                      {p.category} · <span className="text-cyan-300">{p.distance_km < 1 ? `${Math.round(p.distance_km * 1000)} m` : `${p.distance_km.toFixed(1)} km`}</span>
                     </p>
+                    {p.mental_health_specific && <span className="text-[11px] px-2 py-0.5 rounded-full border border-purple-400/60 text-purple-200">mental health</span>}
                   </div>
                 </div>
                 <div className="space-y-2 text-sm">

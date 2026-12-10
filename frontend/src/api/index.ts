@@ -207,9 +207,9 @@ export const sosApi = {
 };
 
 export const supportApi = {
-  search: (lat: number, lng: number, radius_km = 5) =>
+  search: (lat: number, lng: number, radius_km = 5, kind: 'all' | 'mental_health' | 'hospitals' = 'all') =>
     data<{ results: SupportPlace[]; source: string; note: string; map_search_url: string; helplines: CrisisResource[] }>(
-      apiClient.get('/api/support/search', { params: { lat, lng, radius_km }, timeout: 30000 }),
+      apiClient.get('/api/support/search', { params: { lat, lng, radius_km, kind }, timeout: 60000 }),
     ),
   helplines: () => data<{ helplines: CrisisResource[] }>(apiClient.get('/api/support/helplines')),
 };

@@ -20,14 +20,43 @@ OVERPASS = {"elements": [
 def test_support_search_parses_real_fields_only(client, auth, monkeypatch):
     places._cache.clear()
     orig = places.search
-    monkeypatch.setattr(places, "search", lambda lat, lng, r: orig(lat, lng, r, fetch=lambda q: OVERPASS))
+    monkeypatch.setattr(places, "search", lambda lat, lng, r, k="all": orig(lat, lng, r, k, fetch=lambda q: OVERPASS))
     r = client.get("/api/support/search?lat=12.9716&lng=77.5946", headers=auth)
     assert r.status_code == 200
     res = r.json()["results"]
-    assert [p["name"] for p in res] == ["Mind Clinic", "City Hospital"]  # mental-health first, unnamed dropped
+    assert [p["name"] for p in res] == ["Mind Clinic", "City Hospital"]  # nearest first, unnamed dropped
+    assert res[0]["mental_health_specific"] is True and res[0]["distance_km"] < res[1]["distance_km"]
     assert res[0]["phone"] == "+91 80 1234 5678" and res[1]["phone"] is None  # missing stays missing
     assert res[0]["directions_url"].startswith("https://www.google.com/maps/dir/")
     assert "OpenStreetMap" in r.json()["source"]
+
+
+def test_overpass_mirror_failover_and_radius(monkeypatch):
+    places._cache.clear()
+    tried = []
+
+    def fake_post(url, data, timeout, headers):
+        tried.append(url)
+        if "overpass-api.de" in url:
+            raise httpx.ReadTimeout("slow")
+        assert '["amenity"="hospital"]' in data["data"] and "psychotherapist" not in data["data"]
+        return httpx.Response(200, json=OVERPASS)
+    monkeypatch.setattr(places.httpx, "post", fake_post)
+    res = places.search(12.9716, 77.5946, 2, "hospitals")
+    assert len(tried) == 2 and "kumi" in tried[1]
+    assert all(p["distance_km"] <= 2.05 for p in res)
+    far = places.search(12.9716, 77.5946, 1, "hospitals")
+    assert [p["name"] for p in far] == []  # nothing within 1 km in the sample
+
+
+def test_all_mirrors_down_is_reported(monkeypatch):
+    places._cache.clear()
+
+    def down(*a, **k):
+        raise httpx.ConnectTimeout("x")
+    monkeypatch.setattr(places.httpx, "post", down)
+    with pytest.raises(places.PlacesError, match="did not respond"):
+        places.search(10.0, 76.0, 5, "all")
 
 
 def test_support_search_failure_is_honest(client, auth, monkeypatch):

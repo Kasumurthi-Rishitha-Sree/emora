@@ -14,7 +14,7 @@ export interface UserLocation {
 interface LocationContextType {
   location: UserLocation;
   /** Asks the browser once (no continuous tracking). Resolves with the result, never rejects. */
-  requestLocation: (timeoutMs?: number) => Promise<UserLocation>;
+  requestLocation: (timeoutMs?: number, fresh?: boolean) => Promise<UserLocation>;
 }
 
 const initial: UserLocation = { lat: null, lng: null, accuracy: null, status: 'unknown', loading: false, error: null };
@@ -23,7 +23,7 @@ const LocationContext = createContext<LocationContextType | undefined>(undefined
 export const LocationProvider = ({ children }: { children: ReactNode }) => {
   const [location, setLocation] = useState<UserLocation>(initial);
 
-  const requestLocation = useCallback((timeoutMs = 8000) => {
+  const requestLocation = useCallback((timeoutMs = 8000, fresh = false) => {
     return new Promise<UserLocation>((resolve) => {
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
         const r = { ...initial, status: 'unsupported' as const, error: 'This browser does not support location.' };
@@ -55,7 +55,7 @@ export const LocationProvider = ({ children }: { children: ReactNode }) => {
           setLocation(r);
           resolve(r);
         },
-        { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 60000 },
+        { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: fresh ? 0 : 60000 },
       );
     });
   }, []);

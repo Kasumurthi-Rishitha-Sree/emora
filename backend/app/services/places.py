@@ -27,15 +27,25 @@ def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return 2 * r * math.asin(math.sqrt(a))
 
 
-def _query(lat: float, lng: float, radius_m: int) -> str:
-    around = f"around:{radius_m},{lat},{lng}"
-    return f"""[out:json][timeout:10];
-(
-  nwr["healthcare"~"^(psychotherapist|psychiatrist|psychologist|counselling)$"]({around});
-  nwr["healthcare:speciality"~"psychiatry|psychotherapy|psychology"]({around});
-  nwr["amenity"~"^(clinic|doctors|hospital)$"]({around});
-);
-out center tags 80;"""
+MENTAL_FILTERS = [
+    '["healthcare"="psychotherapist"]', '["healthcare"="psychiatrist"]', '["healthcare"="psychologist"]',
+    '["healthcare"="counselling"]', '["healthcare:speciality"="psychiatry"]',
+    '["healthcare:speciality"="psychotherapy"]', '["healthcare:speciality"="psychology"]',
+]
+HOSPITAL_FILTERS = ['["amenity"="hospital"]', '["healthcare"="hospital"]']
+CLINIC_FILTERS = ['["amenity"="clinic"]', '["amenity"="doctors"]', '["healthcare"="clinic"]', '["healthcare"="doctor"]']
+KINDS = {
+    "all": MENTAL_FILTERS + HOSPITAL_FILTERS + CLINIC_FILTERS,
+    "mental_health": MENTAL_FILTERS,
+    "hospitals": HOSPITAL_FILTERS,
+}
+
+
+def _query(lat: float, lng: float, radius_m: int, kind: str = "all") -> str:
+    # plain key=value filters (no regex) keep Overpass fast enough for a phone-sized search
+    around = f"around:{radius_m},{lat:.6f},{lng:.6f}"
+    body = "\n".join(f"  nwr{f}({around});" for f in KINDS[kind])
+    return f"[out:json][timeout:20];\n(\n{body}\n);\nout center tags 150;"
 
 
 def _category(tags: dict) -> tuple[str, bool]:
@@ -78,7 +88,7 @@ def parse_elements(elements: list[dict], lat: float, lng: float) -> list[dict]:
             "map_url": f"https://www.openstreetmap.org/{el.get('type', 'node')}/{el.get('id')}",
             "directions_url": f"https://www.google.com/maps/dir/?api=1&destination={plat},{plng}",
         })
-    out.sort(key=lambda p: (not p["mental_health_specific"], p["distance_km"]))
+    out.sort(key=lambda p: p["distance_km"])  # nearest first; mental-health places are badged in the UI
     return out
 
 
@@ -87,28 +97,43 @@ _cache_lock = threading.Lock()
 CACHE_SECONDS = 600
 
 
-def search(lat: float, lng: float, radius_km: float, fetch=None) -> list[dict]:
-    key = (round(lat, 3), round(lng, 3), radius_km)
+def _endpoints() -> list[str]:
+    s = get_settings()
+    urls = [u.strip() for u in (s.overpass_urls or s.overpass_url).split(",") if u.strip()]
+    return urls or [s.overpass_url]
+
+
+def _fetch_with_failover(query: str) -> dict:
+    """Overpass servers are run by volunteers and are sometimes overloaded: try each mirror in turn."""
+    s = get_settings()
+    errors: list[str] = []
+    for url in _endpoints():
+        try:
+            r = httpx.post(url, data={"data": query}, timeout=s.support_search_timeout_seconds,
+                           headers={"User-Agent": "EMORA/2.0 (wellness app; support search)"})
+        except httpx.HTTPError as exc:
+            errors.append(f"{httpx.URL(url).host}: {type(exc).__name__}")
+            continue
+        if r.status_code != 200:
+            errors.append(f"{httpx.URL(url).host}: HTTP {r.status_code}")
+            continue
+        try:
+            return r.json()
+        except ValueError:
+            errors.append(f"{httpx.URL(url).host}: invalid response")
+    raise PlacesError("Map data services did not respond (" + "; ".join(errors) + ").")
+
+
+def search(lat: float, lng: float, radius_km: float, kind: str = "all", fetch=None) -> list[dict]:
+    if kind not in KINDS:
+        kind = "all"
+    key = (round(lat, 3), round(lng, 3), radius_km, kind)
     with _cache_lock:
         hit = _cache.get(key)
         if hit and time.time() - hit[0] < CACHE_SECONDS:
             return hit[1]
-    s = get_settings()
-    if fetch is None:
-        def fetch(query: str) -> dict:
-            try:
-                r = httpx.post(s.overpass_url, data={"data": query}, timeout=s.support_search_timeout_seconds,
-                               headers={"User-Agent": "EMORA/2.0 (wellness app; support search)"})
-            except httpx.HTTPError as exc:
-                raise PlacesError(f"Map data service unreachable ({type(exc).__name__}).") from exc
-            if r.status_code != 200:
-                raise PlacesError(f"Map data service returned HTTP {r.status_code}.")
-            try:
-                return r.json()
-            except ValueError as exc:
-                raise PlacesError("Map data service returned an invalid response.") from exc
-    data = fetch(_query(lat, lng, int(radius_km * 1000)))
-    results = parse_elements(data.get("elements", []), lat, lng)[:30]
+    data = (fetch or _fetch_with_failover)(_query(lat, lng, int(radius_km * 1000), kind))
+    results = [p for p in parse_elements(data.get("elements", []), lat, lng) if p["distance_km"] <= radius_km + 0.05]
     with _cache_lock:
-        _cache[key] = (time.time(), results)
-    return results
+        _cache[key] = (time.time(), results[:60])
+    return results[:60]
