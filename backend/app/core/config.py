@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = Field(None, alias="GEMINI_API_KEY")
     gemini_model: str = Field("gemini-2.5-flash", alias="GEMINI_MODEL")
     gemini_timeout_seconds: float = Field(30.0, alias="GEMINI_TIMEOUT_SECONDS")
+    # Optional: route Gemini calls through a proxy / local test double. Leave empty in production.
+    gemini_base_url: str | None = Field(None, alias="GEMINI_BASE_URL")
 
     # --- Email ---
     # one of: resend | smtp | console | none

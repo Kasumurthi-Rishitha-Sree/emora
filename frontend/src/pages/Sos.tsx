@@ -105,7 +105,13 @@ export const Sos = () => {
     const inFlight = event.status === 'sending' || event.notifications.some((n) => n.status === 'queued' || n.status === 'sending');
     if (!inFlight) return;
     const t = setTimeout(() => {
-      sosApi.get(event.id).then(setEvent).catch((e) => setError(errorMessage(e)));
+      sosApi
+        .get(event.id)
+        .then((ev) => {
+          setEvent(ev);
+          if (ev.status !== 'sending') sosApi.events().then((r) => setHistory(r.items)).catch(() => undefined);
+        })
+        .catch((e) => setError(errorMessage(e)));
     }, 2000);
     return () => clearTimeout(t);
   }, [phase, event]);

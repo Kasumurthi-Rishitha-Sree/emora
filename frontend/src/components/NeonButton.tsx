@@ -45,7 +45,8 @@ export const NeonButton = ({ children, onClick, disabled, active, className = ''
           `0 0 10px ${colors.primaryGlow}`,
         ] 
       } : {}}
-      transition={{ duration: 2, repeat: Infinity }}
+      // only the glow pulses forever; hover/tap scaling settles (an endlessly repeating scale made the button jitter)
+      transition={{ boxShadow: { duration: 2, repeat: Infinity }, scale: { duration: 0.2 } }}
     >
       {children}
     </motion.button>

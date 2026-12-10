@@ -1,0 +1,147 @@
+# EMORA architecture and integration
+
+## 1. Folder structure
+
+```
+backend/
+  app/
+    main.py                 FastAPI app, CORS, routers, error handlers
+    core/                   config (env), security (bcrypt, JWT), errors, rate limiting, time helpers
+    db.py, models.py        SQLAlchemy engine + all tables
+    deps.py                 get_current_user (every protected route)
+    routers/                one file per feature (auth, users, dashboard, journal, checkins, chat,
+                            assessments, stress, speech, insights, reports, contacts, sos, support, health)
+    services/               business logic, no HTTP:
+      gemini.py             the only Gemini client (timeouts, retries, error mapping, JSON validation)
+      emotion_analysis.py   journal prompt, schema, vocabulary, evidence verification
+      companion.py          chat prompt + controlled context retrieval
+      safety.py             crisis-language screen + helplines
+      face_model.py         ViT facial expression on browser frames (+ quality gates)
+      transcription.py      faster-whisper speech-to-text
+      model_registry.py     voice-emotion and stress-evaluator adapter slots
+      fusion.py             reliability-aware rule-based fusion (assessment-v1)
+      insights.py           computed analytics
+      recommendations.py    activity catalogue, ranking, nudges
+      email.py              Resend / SMTP / console / none providers
+      sos.py                alert dispatch, retries, follow-ups, location retention
+      places.py             OpenStreetMap professional-support search
+      report_pdf.py         ReportLab PDF
+  migrations/               Alembic (initial schema)
+  tests/                    64 pytest tests
+frontend/src/
+  api/                      client.ts (axios, token, error shape), index.ts (typed calls), types.ts
+  context/                  AuthContext (JWT), LocationContext (one-shot geolocation), ThemeContext
+  hooks/                    useCameraFrames, useAudioRecorder, useTextToSpeech
+  components/               ui.tsx (cards, badges, dialogs), CheckInWidget, Exercises, NudgePopup, Navbar …
+  pages/                    Landing, Login, Dashboard, Journal, IntegratedSession, Insights, Wellness,
+                            Consultation (support), Contacts, Sos, Settings
+e2e/                        run_stack.sh, fake_gemini.py, smtp_sink.py, journeys.py
+```
+
+## 2. Feature dependencies (what may fail without breaking what)
+
+| Feature | Needs | Works without |
+|---|---|---|
+| Auth, journal save/edit/history, check-ins, contacts, insights (numbers), PDF | DB | Gemini, ML, email, maps |
+| Journal reflection, companion chat, insight summary | DB + Gemini | ML, email, maps |
+| Assessment | DB + whichever modalities exist | any single modality; Gemini |
+| SOS | DB + email provider | Gemini, ML, maps, location |
+| Professional-support search | OpenStreetMap | everything else |
+| Stress Evaluator V2 | its own adapter | everything else (independent) |
+
+Failures are reported, never faked: AI errors return `ai_*` codes with an honest message, unavailable models say so, SOS reports per-contact outcomes, and no endpoint returns success for a failed operation.
+
+## 3. API
+
+Every endpoint except `/health`, register/login and the contact-confirmation link needs `Authorization: Bearer <token>`. Every record is filtered by the authenticated user; another user's id returns 404. Errors are `{"error": {"code", "message", "details?"}}`. Interactive docs: `/docs` (development).
+
+| Method & path | Purpose |
+|---|---|
+| `GET /health` | Dependency status (DB, Gemini configured, email provider, models), no secrets |
+| `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` | Accounts (rate-limited) |
+| `PATCH /api/users/me`, `GET /api/users/me/export`, `DELETE /api/users/me` | Preferences, data export, account deletion (password required) |
+| `GET /api/dashboard` | Summary assembled from independent sections |
+| `GET/POST /api/journal`, `GET/PUT/DELETE /api/journal/{id}` | Entries; `PUT` needs `base_version` (autosave conflict detection) |
+| `POST /api/journal/{id}/analyze` | Gemini reflection (cached per content+prompt version) |
+| `POST /api/journal/{id}/analyses/{aid}/feedback` | Confirm / correct / mark inaccurate (stored separately) |
+| `GET /api/journal/emotions` | Allowed emotion vocabulary |
+| `GET/POST /api/checkins`, `DELETE /api/checkins/{id}` | Daily check-ins |
+| `POST /api/chat`, `GET /api/chat/conversations[/{id}]`, `DELETE …` | Companion |
+| `POST /api/speech/transcribe` | Speech-to-text for chat input |
+| `GET /api/assessments/models`, `POST /api/assessments`, `GET /api/assessments[/{id}]` | Assessment sessions |
+| `POST /api/assessments/{id}/face-frame` / `audio` / `complete` | Modalities and consolidation |
+| `GET /api/stress/status`, `POST /api/stress/evaluate`, `GET /api/stress/history` | Stress Evaluator V2 slot (503 until a model exists) |
+| `GET /api/insights`, `POST /api/insights/summary` | Computed analytics; AI summary of aggregates |
+| `GET /api/reports/pdf` | PDF report |
+| `GET /api/recommendations`, `GET /api/recommendations/nudge`, `GET/POST /api/interventions` | Wellness engine |
+| `GET/POST /api/contacts`, `PATCH/DELETE /api/contacts/{id}`, `POST /api/contacts/{id}/send-verification`, `GET /api/contacts/verify/{token}` | Trusted contacts with email confirmation |
+| `GET /api/sos/readiness`, `POST /api/sos/activate` (header `Idempotency-Key`), `GET /api/sos/events`, `GET /api/sos/{id}`, `POST /api/sos/{id}/cancel` / `resolve` / `retry` | Emergency workflow |
+| `GET /api/support/search?lat&lng&radius_km`, `GET /api/support/helplines` | Professional support |
+
+Mapping to the suggested contract: `/api/emotion/analyze` → `/api/journal/{id}/analyze`; `/api/emotion/assessment` → `/api/assessments…`; `/api/location` is part of `/api/sos/activate` (location is only stored with an emergency event).
+
+## 4. Database
+
+```
+users ─┬─< journal_entries ─< journal_analyses ─< emotion_corrections
+       ├─< checkins
+       ├─< conversations ─< chat_messages
+       ├─< assessment_sessions ─< modality_predictions
+       ├─< stress_assessments
+       ├─< intervention_interactions
+       ├─< trusted_contacts
+       ├─< emergency_events ─< notification_attempts (>─ trusted_contacts, SET NULL)
+       └─ audit_logs (user id kept as plain column)
+```
+
+* Every table has `user_id` (FK, `ON DELETE CASCADE`) and timestamps; indexes on `(user_id, created_at)` for history queries.
+* Analyses are never overwritten: each run is a new row with `model` and `prompt_version`; corrections are separate rows.
+* Unique constraints: user email; `(user_id, email)` for contacts; `(user_id, idempotency_key)` for emergency events.
+* Schema changes go through Alembic (`alembic revision --autogenerate`, `alembic upgrade head`). A test checks that migrations and models agree and can be downgraded.
+* SQLite for development, Postgres in production (Supabase/Render). The old split between Supabase tables and browser `localStorage` is gone: the backend database is the single source of truth.
+* Backups: use the provider's automatic backups (Supabase daily, Render paid Postgres). Before a migration in production, take a manual backup; `alembic downgrade -1` rolls back one step.
+
+## 5. AI and ML
+
+**Gemini** (`services/gemini.py`): one client, key only on the server, configurable model, 30 s timeout, one retry for timeouts/429/5xx, errors mapped to honest messages. Uses:
+
+* Journal reflection: JSON with a fixed schema. Labels must come from a 33-emotion vocabulary (synonyms normalised), numbers are range-checked, and **evidence quotes that do not appear in the entry are removed**. Invalid output is retried once, then stored as a failed analysis (never as a fake result). It distinguishes expressed vs inferred emotions and carries an uncertainty note.
+* Companion: natural-voice system prompt, "support" or "just listen" mode, at most 12 previous turns, optional context of **emotion labels and dates only** (never journal text) from the last 7 days, crisis handling.
+* Insight summary: receives aggregated statistics only.
+* Gemini never produces stress scores, never triggers SOS and is told it cannot send messages.
+
+**Safety**: a phrase screen (`services/safety.py`) flags self-harm or immediate-danger language in chat, journal and transcripts. It shows 112 and Tele-MANAS 14416, adds safety instructions to the companion prompt and suggests SOS. It never activates SOS on its own.
+
+**Facial expression**: the `trpakov/vit-face-expression` model and Haar face detection from `backend_2`. Frames now come from the user's browser (≈1 every 1.5 s, not stored as images); the old version opened the server's webcam. Quality gates: undecodable, too dark, no face, face too small, too blurry. A missing face is reported as `no_face`, never as neutral. Labels come from the model config instead of a hard-coded list.
+
+**Voice emotion**: adapter slot, currently **"voice emotion model not available"**; no predictions.
+
+**Speech**: faster-whisper. Transcripts are kept separate from emotion; spoken words are not scored for emotion in this version.
+
+**Fusion (assessment-v1)**: rule-based and documented in `services/fusion.py`. Shared labels angry/fear/happy/neutral/sad. Base weights face 0.5, voice 0.3, text 0.2 (from the original multimodal config) × per-modality reliability (confidence × quality). Modalities with reliability < 0.2 are excluded and missing ones never count as neutral. Weights are renormalised over what is available. Overall reliability high/medium/low; a single modality can never be "high". It is not a trained or validated fusion model. Modality-level outputs and the consolidated result are both stored.
+
+**Stress Evaluator V2**: separate slot; `/api/stress/evaluate` returns 503 "Stress evaluation not available". With an adapter it validates required inputs, stores every result with its model version, never overwrites history, and labels results as ML output.
+
+## 6. Emergency workflow
+
+1. The user presses SOS, then sees a 5-second countdown with **Cancel** and **Send now**.
+2. Location is requested once (8 s timeout). Denied, timed-out or unsupported location just continues without it.
+3. `POST /api/sos/activate` with a client-generated `Idempotency-Key`. The same key, or any new SOS within 60 s of an active one, returns the existing event: no duplicate event, no duplicate emails.
+4. The server creates the event and one notification row per **confirmed and enabled** contact. No contacts → status `no_contacts`, and the UI says nobody was notified and shows 112 / 14416.
+5. A background task sends emails. Transient errors are retried up to 3 times (2 s / 5 s backoff), permanent errors are not. Each row records attempts, provider, provider message id and the last error.
+6. The status is computed from real outcomes: `sent` (all accepted by the provider), `partially_sent`, `failed`. "Accepted by provider" is shown as **delivery not confirmed**, because no delivery webhook is connected.
+7. The frontend polls `GET /api/sos/{id}` every 2 s while alerts are in flight. The user can **retry failed alerts**, **cancel** (contacts who were alerted get a "cancelled" email) or mark **I'm safe** (a "safe now" email).
+8. The email contains name, time, optional custom message, a Google Maps link only if location was shared, the user's email to reply to, the event reference, and a note that EMORA is not an emergency service. No journal, chat or wellness data.
+9. Precise location is erased after `LOCATION_RETENTION_DAYS`.
+
+## 7. How the pieces connect
+
+* **Journal → Gemini**: on explicit "Reflect" only (never per keystroke). Results are cached by content hash and prompt version and stored separately from the text.
+* **Journal → Insights**: the latest completed analysis per saved entry. The user's correction replaces the AI label; entries marked "inaccurate" are excluded.
+* **Stress V2 → history**: `stress_assessments`, shown in insights, PDF and dashboard. Today these show "Stress evaluation not available".
+* **Assessment → insights**: consolidated dominant expression and reliability per completed session. Low-reliability results do not feed recommendations.
+* **Recommendations**: recent check-ins (strongest signal), journal emotions (corrections > confirmed > AI with confidence ≥ 0.7), medium/high-reliability assessments (weak), preferences and past interactions (dismissed 24 h, snoozed until time, completed 4 h). Nudges need a strong recent signal, respect a 2 h cooldown, a daily limit and quiet hours, and never fire on one uncertain prediction. Repeated distress or a recent crisis flag adds "professional support".
+* **Companion context**: only if the user allows it (setting + per-chat toggle), only labels and dates.
+* **Contacts → SOS**: only `verified` + `notify_enabled` contacts are alerted. Confirmation is by an emailed link (confirm/decline), and a changed email address must be confirmed again.
+* **SOS → maps/email**: the location becomes a plain Google Maps link (no API key). Email goes through the provider abstraction. Maps are never required for sending.
+* **SOS status → frontend**: from notification rows via polling; every status text matches what actually happened.

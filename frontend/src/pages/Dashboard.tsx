@@ -81,9 +81,9 @@ export const Dashboard = () => {
                     <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
                     <Tooltip contentStyle={{ backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: 8 }} />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Bar dataKey="pleasant" stackId="a" fill={VALENCE_COLORS.pleasant} />
-                    <Bar dataKey="unpleasant" stackId="a" fill={VALENCE_COLORS.unpleasant} />
-                    <Bar dataKey="other" stackId="a" fill={VALENCE_COLORS.other} />
+                    <Bar dataKey="pleasant" stackId="a" fill={VALENCE_COLORS.pleasant} maxBarSize={48} />
+                    <Bar dataKey="unpleasant" stackId="a" fill={VALENCE_COLORS.unpleasant} maxBarSize={48} />
+                    <Bar dataKey="other" stackId="a" fill={VALENCE_COLORS.other} maxBarSize={48} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

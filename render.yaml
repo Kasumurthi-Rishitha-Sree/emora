@@ -1,0 +1,48 @@
+# Render Blueprint for the EMORA backend + Postgres.
+# Deploy: Render dashboard -> New -> Blueprint -> pick this repo.
+# Secrets marked sync:false are entered in the Render dashboard, never committed.
+services:
+  - type: web
+    name: emora-api
+    runtime: python
+    rootDir: backend
+    plan: starter            # the free plan sleeps after 15 min idle (30-60 s cold start); SOS should not wait for that
+    buildCommand: pip install -r requirements.txt
+    # For facial-expression + Whisper models use requirements-ml.txt (needs a plan with >= 2 GB RAM).
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: ENVIRONMENT
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: emora-db
+          property: connectionString
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: EMAIL_PROVIDER
+        value: resend
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: PUBLIC_APP_URL
+        sync: false          # e.g. https://emora.vercel.app
+      - key: PUBLIC_API_URL
+        sync: false          # e.g. https://emora-api.onrender.com
+      - key: CORS_ORIGINS
+        sync: false          # the Vercel URL(s), comma-separated
+      - key: FACE_MODEL_ENABLED
+        value: "false"       # set true after switching the build to requirements-ml.txt
+      - key: TRANSCRIPTION_ENABLED
+        value: "false"
+
+databases:
+  - name: emora-db
+    plan: basic-256mb        # Render's free Postgres is deleted after 30 days; or point DATABASE_URL at Supabase

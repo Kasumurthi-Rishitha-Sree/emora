@@ -12,8 +12,8 @@ const privateItems = [
   { path: '/insights', label: 'Insights', icon: BarChart3 },
   { path: '/wellness', label: 'Wellness', icon: Leaf },
   { path: '/consultation', label: 'Support', icon: LifeBuoy },
-  { path: '/settings', label: 'Settings', icon: Settings },
 ];
+const iconOnly = new Set(['/', '/settings']);
 
 export const Navbar = () => {
   const location = useLocation();
@@ -56,8 +56,8 @@ export const Navbar = () => {
             </motion.div>
             <span>EMORA</span>
           </Link>
-          <div className="flex items-center gap-1 lg:gap-2 overflow-x-auto">
-            {(isAuthenticated ? [...publicItems, ...privateItems] : publicItems).map((item) => {
+          <div className="flex items-center gap-1 overflow-x-auto">
+            {(isAuthenticated ? [...publicItems, ...privateItems, { path: '/settings', label: 'Settings', icon: Settings }] : publicItems).map((item) => {
               const Icon = item.icon;
               const isActive = location.pathname === item.path;
               return (
@@ -91,7 +91,7 @@ export const Navbar = () => {
                   }}
                 >
                   <Icon size={18} />
-                  <span className="hidden xl:inline">{item.label}</span>
+                  <span className={isAuthenticated && iconOnly.has(item.path) ? 'sr-only' : 'hidden xl:inline'}>{item.label}</span>
                 </Link>
               );
             })}
@@ -109,6 +109,7 @@ export const Navbar = () => {
               <>
                 <span className="text-sm text-gray-400 hidden 2xl:inline">{user?.display_name}</span>
                 <button
+                  title="Logout"
                   onClick={() => void logout()}
                   className="px-4 py-2 rounded-lg transition-all flex items-center gap-2 text-gray-400 hover:text-red-400"
                   style={{
@@ -122,7 +123,7 @@ export const Navbar = () => {
                   }}
                 >
                   <LogIn size={18} />
-                  <span className="hidden xl:inline">Logout</span>
+                  <span className="sr-only">Logout</span>
                 </button>
               </>
             ) : (

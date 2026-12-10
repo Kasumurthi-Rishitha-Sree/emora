@@ -1,0 +1,359 @@
+"""Browser end-to-end journeys against the running stack (see run_stack.sh).
+
+Uses Chrome with fake camera/microphone and a fixed geolocation. Gemini is the local
+test double; email goes to a local SMTP sink, so no real person is ever emailed."""
+
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+import uuid
+
+from playwright.sync_api import expect, sync_playwright
+
+APP = "http://localhost:3000"
+API = "http://localhost:8000"
+LOG = os.environ.get("LOG", "/tmp/emora-e2e")
+SHOTS = os.environ.get("SHOTS", "/tmp/emora-e2e/shots")
+os.makedirs(SHOTS, exist_ok=True)
+RESULTS: list[tuple[str, bool, str]] = []
+
+
+def step(name):
+    def deco(fn):
+        def run(*a, **k):
+            try:
+                fn(*a, **k)
+                RESULTS.append((name, True, ""))
+                print(f"PASS  {name}", flush=True)
+            except Exception as e:  # noqa: BLE001
+                RESULTS.append((name, False, f"{type(e).__name__}: {str(e)[:300]}"))
+                print(f"FAIL  {name}: {type(e).__name__}: {str(e)[:300]}", flush=True)
+                try:
+                    a[0].screenshot(path=f"{SHOTS}/FAIL-{re.sub('[^a-z0-9]+', '-', name.lower())}.png", full_page=True)
+                except Exception:  # noqa: BLE001
+                    pass
+        return run
+    return deco
+
+
+def gemini(mode):
+    urllib.request.urlopen(f"http://127.0.0.1:8765/mode?set={mode}").read()
+
+
+def smtp_log() -> str:
+    with open(f"{LOG}/smtp.log", errors="ignore") as f:
+        return f.read()
+
+
+def shot(page, name):
+    page.screenshot(path=f"{SHOTS}/{name}.png", full_page=True)
+
+
+EMAIL = f"asha-{uuid.uuid4().hex[:6]}@example.com"
+PASSWORD = "correct-horse-battery"
+
+
+@step("A1 register and land on dashboard")
+def register(page):
+    page.goto(f"{APP}/login")
+    page.get_by_role("button", name="Don't have an account? Sign Up").click()
+    page.get_by_placeholder("What should EMORA call you?").fill("Asha")
+    page.get_by_placeholder("you@example.com").fill(EMAIL)
+    page.get_by_placeholder("Create a password (min 8 characters)").fill(PASSWORD)
+    page.locator("form").get_by_role("button", name="Sign Up").click()
+    expect(page).to_have_url(f"{APP}/dashboard", timeout=10000)
+    expect(page.get_by_role("heading", name=re.compile("Asha"))).to_be_visible()
+    expect(page.get_by_text("Stress evaluation not available").first).to_be_visible()
+    shot(page, "01-dashboard-empty")
+
+
+@step("A2 daily check-in persists")
+def checkin(page):
+    page.get_by_role("button", name="anxious").click()
+    page.get_by_role("button", name="tired").click()
+    page.get_by_role("radio", name="4").click()
+    page.get_by_placeholder("Add a note (optional)").fill("exam week")
+    page.get_by_role("button", name="Save check-in").click()
+    expect(page.get_by_text("Check-in saved.")).to_be_visible()
+    page.reload()
+    expect(page.get_by_text("Last check-in")).to_be_visible()
+    expect(page.get_by_text("1", exact=True).first).to_be_visible()
+    shot(page, "02-dashboard-after-checkin")
+
+
+ENTRY = "This week was hard. I cannot manage everything and I feel exhausted, but the exam is finally over."
+
+
+@step("A3 journal autosave, explicit save, history")
+def journal(page):
+    page.goto(f"{APP}/journal")
+    page.get_by_label("Entry title").fill("Exam week")
+    page.get_by_label("Journal entry").fill(ENTRY)
+    expect(page.get_by_text("Draft saved")).to_be_visible(timeout=10000)  # autosave created a draft
+    assert "/journal/" in page.url
+    page.get_by_role("button", name="Save entry").click()
+    expect(page.get_by_text("Entry saved.")).to_be_visible()
+    page.reload()
+    expect(page.get_by_label("Journal entry")).to_have_value(ENTRY)
+    expect(page.get_by_role("button", name=re.compile("Exam week"))).to_be_visible()
+
+
+@step("A4 Gemini reflection is validated and shown")
+def reflect(page):
+    page.get_by_role("button", name="Reflect with EMORA").click()
+    expect(page.get_by_text("That is a lot to carry in one week.")).to_be_visible(timeout=20000)
+    expect(page.get_by_text("AI interpretation").first).to_be_visible()
+    expect(page.get_by_text("“This week was hard.”")).to_be_visible()
+    expect(page.get_by_text("a quote that is not in the entry")).to_have_count(0)  # invented quote removed
+    expect(page.get_by_text(re.compile("removed because they did not match"))).to_be_visible()
+    shot(page, "03-journal-reflection")
+
+
+@step("A5 user correction persists separately")
+def correct(page):
+    page.get_by_role("button", name="Correct it").click()
+    page.get_by_label("What did you mainly feel?").select_option("relieved")
+    page.get_by_role("button", name="Save correction").click()
+    expect(page.get_by_text("You corrected it to")).to_be_visible()
+    page.reload()
+    expect(page.get_by_text("You corrected it to")).to_be_visible()
+    expect(page.get_by_role("button", name="overwhelmed").first).to_be_visible()  # AI prediction still shown
+
+
+@step("D1 Gemini down: journal still saves, reflection fails honestly")
+def gemini_down_journal(page):
+    gemini("down")
+    try:
+        page.goto(f"{APP}/journal")
+        page.get_by_label("Journal entry").fill("Writing while the AI is unavailable. It should still save.")
+        expect(page.get_by_text("Draft saved")).to_be_visible(timeout=10000)
+        page.get_by_role("button", name="Save entry").click()
+        expect(page.get_by_text("Entry saved.")).to_be_visible()
+        page.get_by_role("button", name="Reflect with EMORA").click()
+        expect(page.get_by_text(re.compile("Your entry is saved; only the reflection is unavailable"))).to_be_visible(timeout=20000)
+        shot(page, "04-journal-gemini-down")
+    finally:
+        gemini("ok")
+
+
+@step("B1 companion chat reaches Gemini and keeps history")
+def chat(page):
+    page.goto(f"{APP}/session")
+    page.get_by_label("Message").fill("I'm stressed about my exams")
+    page.get_by_label("Message").press("Enter")
+    expect(page.get_by_text(re.compile("test double.*stressed about my exams"))).to_be_visible(timeout=20000)
+    expect(page.get_by_role("link", name="Try box breathing")).to_be_visible()
+    page.reload()
+    expect(page.get_by_text("I'm stressed about my exams").first).to_be_visible(timeout=10000)
+
+
+@step("B2 crisis language shows emergency resources, no auto-SOS")
+def crisis(page):
+    page.get_by_label("Message").fill("honestly I want to die")
+    page.get_by_label("Message").press("Enter")
+    expect(page.get_by_text("14416").first).to_be_visible(timeout=20000)
+    expect(page.get_by_role("link", name="Open SOS to alert your trusted contacts")).to_be_visible()
+    shot(page, "05-chat-crisis")
+    with urllib.request.urlopen(urllib.request.Request(f"{API}/api/sos/events", headers={"Authorization": f"Bearer {TOKEN[0]}"})) as r:
+        assert b'"items":[]' in r.read().replace(b" ", b"")
+
+
+@step("D2 chat while Gemini is down preserves the message")
+def chat_down(page):
+    gemini("down")
+    try:
+        page.get_by_label("Message").fill("are you there?")
+        page.get_by_label("Message").press("Enter")
+        expect(page.get_by_text(re.compile("Your message was saved"))).to_be_visible(timeout=30000)
+        expect(page.get_by_text("not answered")).to_be_visible()
+    finally:
+        gemini("ok")
+
+
+def dismiss_nudge(page):
+    btn = page.get_by_role("button", name="Dismiss suggestion")
+    if btn.count():
+        btn.first.click()
+
+
+@step("A6 assessment: face model unavailable, voice unavailable, honest consolidation")
+def assessment(page):
+    page.goto(f"{APP}/session")
+    expect(page.get_by_text("Facial-expression model not available")).to_be_visible(timeout=10000)
+    expect(page.get_by_text("Voice emotion model not available").first).to_be_visible()
+    page.get_by_role("button", name=re.compile("Record a voice sample")).click()
+    page.wait_for_timeout(2500)
+    page.get_by_role("button", name="Stop recording").click()
+    expect(page.get_by_text("voice emotion model not available")).to_be_visible(timeout=30000)
+    dismiss_nudge(page)
+    page.get_by_role("button", name=re.compile("Finish & save")).click()
+    expect(page.get_by_text("voice: missing")).to_be_visible(timeout=10000)
+    expect(page.get_by_text("face: missing")).to_be_visible()
+    expect(page.get_by_text(re.compile("Not enough reliable signal"))).to_be_visible()
+    shot(page, "06-assessment")
+
+
+@step("A7 insights combine records; PDF downloads")
+def insights(page):
+    page.goto(f"{APP}/insights")
+    expect(page.get_by_text("Check-in feelings")).to_be_visible(timeout=10000)
+    expect(page.get_by_text("1 corrected by you")).to_be_visible()
+    expect(page.get_by_text("Stress evaluation not available").first).to_be_visible()
+    page.get_by_role("button", name="Summarise").click()
+    expect(page.get_by_text(re.compile("not enough data yet"))).to_be_visible(timeout=20000)
+    with page.expect_download() as dl:
+        page.get_by_role("button", name="PDF report").click()
+    path = dl.value.path()
+    with open(path, "rb") as f:
+        data = f.read()
+    assert data.startswith(b"%PDF") and len(data) > 1500, len(data)
+    shot(page, "07-insights")
+
+
+@step("A8 wellness: grounding exercise completes and is recorded")
+def wellness(page):
+    page.goto(f"{APP}/wellness?activity=grounding_54321")
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_text("things you can see", exact=True)).to_be_visible(timeout=10000)
+    for _ in range(4):
+        dialog.get_by_role("button", name="Next").click()
+    dialog.get_by_role("button", name="Finish").click()
+    expect(dialog.get_by_text("Marked as completed.")).to_be_visible()
+    dialog.get_by_role("button", name="Close", exact=True).last.click()
+    expect(page.get_by_text(re.compile("completed ·"))).to_be_visible(timeout=10000)
+    shot(page, "08-wellness")
+
+
+@step("C1 trusted contact gets a real verification email and confirms")
+def contacts(page):
+    page.goto(f"{APP}/contacts")
+    page.get_by_placeholder("Name").fill("Ravi")
+    page.get_by_placeholder("Email").fill("ravi@example.com")
+    page.get_by_placeholder("Relationship (optional)").fill("brother")
+    page.get_by_role("button", name="Add & send confirmation").click()
+    expect(page.get_by_text("Waiting for them to confirm")).to_be_visible(timeout=15000)
+    time.sleep(1)
+    links = re.findall(r"(http://localhost:8000/api/contacts/verify/[A-Za-z0-9_\-]+)", smtp_log())
+    assert links, "verification email not found in SMTP sink"
+    p2 = page.context.new_page()
+    p2.goto(links[-1])  # the newest confirmation email
+    expect(p2.get_by_text("You are now a trusted contact")).to_be_visible()
+    p2.close()
+    page.reload()
+    expect(page.get_by_text("Will receive SOS alerts.")).to_be_visible()
+    shot(page, "09-contacts")
+
+
+@step("C2 SOS with location: event, email with map link, real status, cancel")
+def sos(page):
+    before = smtp_log().count("SOS from Asha")
+    page.goto(f"{APP}/sos")
+    expect(page.get_by_text(re.compile("Pressing SOS will email 1 confirmed contact"))).to_be_visible(timeout=10000)
+    page.get_by_role("button", name="Activate SOS").click()
+    expect(page.get_by_text("Sending alerts in")).to_be_visible()
+    page.get_by_role("button", name="Send now").click()
+    expect(page.get_by_text("accepted by email provider (delivery not confirmed)")).to_be_visible(timeout=20000)
+    expect(page.get_by_text(re.compile("Location shared"))).to_be_visible()
+    shot(page, "10-sos-sent")
+    time.sleep(1)
+    log = smtp_log()
+    assert log.count("SOS from Asha") == before + 1, "exactly one alert email expected"
+    assert "https://www.google.com/maps?q=12.971600,77.594600" in log
+    page.get_by_role("button", name="Cancel (pressed by mistake)").click()
+    expect(page.get_by_text("SOS cancelled.")).to_be_visible(timeout=10000)
+    time.sleep(1)
+    assert "SOS cancelled" in smtp_log()
+
+
+@step("C3 SOS idempotency: retried request creates no duplicate")
+def sos_idem(page):
+    key = str(uuid.uuid4())
+    body = b'{"location": null, "location_status": "denied"}'
+    ids = []
+    for _ in range(2):
+        req = urllib.request.Request(f"{API}/api/sos/activate", data=body, method="POST",
+                                     headers={"Authorization": f"Bearer {TOKEN[0]}", "Content-Type": "application/json",
+                                              "Idempotency-Key": key})
+        with urllib.request.urlopen(req) as r:
+            ids.append(re.search(rb'"id":"([^"]+)"', r.read()).group(1))
+    assert ids[0] == ids[1]
+    req = urllib.request.Request(f"{API}/api/sos/{ids[0].decode()}/resolve", data=b"", method="POST",
+                                 headers={"Authorization": f"Bearer {TOKEN[0]}"})
+    urllib.request.urlopen(req).read()
+
+
+@step("D3 email provider down: SOS reports failure, retry succeeds")
+def sos_email_down(page):
+    subprocess.run(["pkill", "-f", "smtp_sink.py"], check=False)
+    time.sleep(1)
+    try:
+        page.goto(f"{APP}/sos")
+        page.get_by_label("Include my current location (asked once, only for this alert)").uncheck()
+        page.get_by_role("button", name="Activate SOS").click()
+        page.get_by_role("button", name="Send now").click()
+        expect(page.get_by_text(re.compile("Alerts could not be sent"))).to_be_visible(timeout=40000)
+        expect(page.get_by_text("3 attempts")).to_be_visible()
+        expect(page.get_by_text(re.compile("Location not shared"))).to_be_visible()
+        shot(page, "11-sos-email-failed")
+    finally:
+        subprocess.Popen([os.environ.get("SINK_PYTHON", sys.executable), os.path.join(os.path.dirname(__file__), "smtp_sink.py"), "1025", f"{LOG}/smtp.log"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(2)
+    page.get_by_role("button", name="Retry failed alerts").click()
+    expect(page.get_by_text("accepted by email provider (delivery not confirmed)")).to_be_visible(timeout=30000)
+    page.get_by_role("button", name="I'm safe now").click()
+    expect(page.get_by_text("Marked as safe.")).to_be_visible(timeout=10000)
+
+
+@step("E1 protected routes and cross-user isolation")
+def isolation(page):
+    ctx = page.context.browser.new_context()
+    p2 = ctx.new_page()
+    p2.goto(f"{APP}/journal")
+    expect(p2).to_have_url(f"{APP}/login")
+    # second user cannot read first user's journal through the API
+    other = urllib.request.Request(f"{API}/api/auth/register", method="POST", headers={"Content-Type": "application/json"},
+                                   data=f'{{"email":"eve-{uuid.uuid4().hex[:5]}@example.com","password":"password123","display_name":"Eve"}}'.encode())
+    tok = re.search(rb'"access_token":"([^"]+)"', urllib.request.urlopen(other).read()).group(1).decode()
+    mine = urllib.request.Request(f"{API}/api/journal", headers={"Authorization": f"Bearer {TOKEN[0]}"})
+    entry_id = re.search(rb'"id":"([^"]+)"', urllib.request.urlopen(mine).read()).group(1).decode()
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"{API}/api/journal/{entry_id}", headers={"Authorization": f"Bearer {tok}"}))
+        raise AssertionError("other user could read the entry")
+    except urllib.error.HTTPError as e:
+        assert e.code == 404
+    ctx.close()
+
+
+@step("E2 logout ends the session")
+def logout(page):
+    page.goto(f"{APP}/dashboard")
+    page.get_by_role("button", name="Logout").click()
+    expect(page).to_have_url(f"{APP}/login", timeout=10000)
+    assert page.evaluate("localStorage.getItem('emora_token')") is None
+    page.goto(f"{APP}/dashboard")
+    expect(page).to_have_url(f"{APP}/login")
+
+
+TOKEN = [""]
+
+if __name__ == "__main__":
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path="/usr/bin/google-chrome", headless=True, args=[
+            "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
+        ctx = browser.new_context(viewport={"width": 1440, "height": 1000}, geolocation={"latitude": 12.9716, "longitude": 77.5946},
+                                  permissions=["geolocation", "camera", "microphone"], accept_downloads=True)
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: print("PAGE ERROR:", e, flush=True))
+        register(page)
+        TOKEN[0] = page.evaluate("localStorage.getItem('emora_token')") or ""
+        for fn in (checkin, journal, reflect, correct, gemini_down_journal, chat, crisis, chat_down, assessment,
+                   insights, wellness, contacts, sos, sos_idem, sos_email_down, isolation, logout):
+            fn(page)
+        browser.close()
+    failed = [r for r in RESULTS if not r[1]]
+    print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} journeys passed")
+    sys.exit(1 if failed else 0)

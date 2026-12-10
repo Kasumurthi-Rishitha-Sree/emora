@@ -143,10 +143,11 @@ def compute(db: Session, user: User, days: int) -> dict:
     observations: list[str] = []
     if ci_freq:
         top, n = ci_freq.most_common(1)[0]
-        observations.append(f"Your most frequent check-in feeling in the last {days} days was '{top}' ({n} times).")
+        observations.append(f"Your most frequent check-in feeling in the last {days} days was '{top}' "
+                            f"({n} {'time' if n == 1 else 'times'}).")
     if j_freq:
         top, n = j_freq.most_common(1)[0]
-        observations.append(f"In analysed journal entries, '{top}' appeared most often ({n} times).")
+        observations.append(f"In analysed journal entries, '{top}' appeared most often ({n} {'time' if n == 1 else 'times'}).")
     if len(timeline) >= MIN_POINTS_FOR_TREND:
         pl = sum(r["pleasant"] for r in timeline)
         un = sum(r["unpleasant"] for r in timeline)

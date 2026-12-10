@@ -35,13 +35,16 @@ class _Client(Protocol):
 class GoogleGenAIClient:
     """Adapter over the official google-genai SDK."""
 
-    def __init__(self, api_key: str, model: str, timeout_seconds: float):
+    def __init__(self, api_key: str, model: str, timeout_seconds: float, base_url: str | None = None):
         from google import genai
         from google.genai import types
 
         self._types = types
         self._model = model
-        self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)))
+        opts: dict[str, Any] = {"timeout": int(timeout_seconds * 1000)}
+        if base_url:
+            opts["base_url"] = base_url
+        self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(**opts))
 
     def generate(self, *, system: str, contents: list[dict], json_schema: type[BaseModel] | None,
                  temperature: float) -> str:
@@ -153,7 +156,8 @@ def get_gemini_service() -> GeminiService:
     global _service
     if _service is None:
         s = get_settings()
-        client = GoogleGenAIClient(s.gemini_api_key, s.gemini_model, s.gemini_timeout_seconds) if s.gemini_api_key else None
+        client = (GoogleGenAIClient(s.gemini_api_key, s.gemini_model, s.gemini_timeout_seconds, s.gemini_base_url)
+                  if s.gemini_api_key else None)
         _service = GeminiService(client, s.gemini_model)
     return _service
 

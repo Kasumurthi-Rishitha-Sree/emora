@@ -19,7 +19,7 @@ const FrequencyChart = ({ data }: { data: EmotionCount[] }) => (
         <XAxis type="number" stroke="#64748b" fontSize={11} allowDecimals={false} />
         <YAxis type="category" dataKey="emotion" stroke="#94a3b8" fontSize={12} width={90} />
         <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
-        <Bar dataKey="count" radius={[0, 4, 4, 0]}>
+        <Bar dataKey="count" radius={[0, 4, 4, 0]} maxBarSize={32}>
           {data.slice(0, 10).map((d) => (
             <Cell key={d.emotion} fill={emotionColor(d.emotion)} />
           ))}
@@ -137,9 +137,9 @@ export const Insights = () => {
                     <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
                     <Tooltip contentStyle={tooltipStyle} />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Bar dataKey="pleasant" stackId="a" fill={VALENCE_COLORS.pleasant} />
-                    <Bar dataKey="unpleasant" stackId="a" fill={VALENCE_COLORS.unpleasant} />
-                    <Bar dataKey="other" stackId="a" fill={VALENCE_COLORS.other} />
+                    <Bar dataKey="pleasant" stackId="a" fill={VALENCE_COLORS.pleasant} maxBarSize={48} />
+                    <Bar dataKey="unpleasant" stackId="a" fill={VALENCE_COLORS.unpleasant} maxBarSize={48} />
+                    <Bar dataKey="other" stackId="a" fill={VALENCE_COLORS.other} maxBarSize={48} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -164,7 +164,7 @@ export const Insights = () => {
               <>
                 <FrequencyChart data={data.checkins.emotion_frequency} />
                 <p className="text-sm text-gray-400 mt-2">
-                  {data.checkins.count} check-ins · average intensity {data.checkins.avg_intensity ?? 'not recorded'}
+                  {data.checkins.count} check-in{data.checkins.count === 1 ? '' : 's'} · average intensity {data.checkins.avg_intensity ?? 'not recorded'}
                   {data.checkins.avg_intensity !== null && ' / 5'}
                 </p>
               </>
