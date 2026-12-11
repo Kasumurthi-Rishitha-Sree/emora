@@ -80,7 +80,9 @@ class _AdapterSlot:
         if a is None:
             msg = self._msg if not self._error else f"{self._msg} ({self._error})"
             return ModelStatus(False, None, None, msg)
-        return ModelStatus(True, getattr(a, "name", "adapter"), getattr(a, "version", "unknown"), "ready")
+        note = getattr(a, "validation_note", None)
+        return ModelStatus(True, getattr(a, "name", "adapter"), getattr(a, "version", "unknown"),
+                           f"ready; {note}" if note else "ready")
 
 
 voice_slot = _AdapterSlot("voice_emotion_adapter", VOICE_UNAVAILABLE)

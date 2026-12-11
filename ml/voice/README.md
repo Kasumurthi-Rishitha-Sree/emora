@@ -76,6 +76,29 @@ python ml/voice/import_trained_model.py \
 #    -> prints Test accuracy / macro F1 / per-class results and writes the export
 ```
 
+## Result and decision (December 2026)
+
+`verify_features.py` on the CREMA-D audio: **36 of 44** base features reproduced exactly (MFCC, RMS,
+ZCR, spectral; librosa defaults at 16 kHz, no trimming). The 8 F0/jitter features could not be
+reproduced exactly; the closest match (Praat pitch, 60–400 Hz; Praat local jitter) is ~1 % off.
+
+`validate_end_to_end.py` on the **held-out Test speakers** (1,224 CREMA-D recordings, 18 speakers;
+RAVDESS Test audio was not available) shows that difference does not matter in practice:
+
+| features used | accuracy | macro F1 |
+|---|---|---|
+| original CSV 44 + frequency16 (true Test score of the model) | 57.9 % | 0.581 |
+| app extraction for all 60 | 57.8 % | 0.581 |
+
+94.5 % of predictions are identical. Per class (app features): angry 0.74, neutral 0.57, sad 0.57,
+fear 0.51, happy 0.51. So the shipped export (`backend/models/voice`) carries a PASSED end-to-end
+validation and is clearly marked "pitch/jitter features reproduced (not identical)".
+
+**Recording format matters.** On 250 Test recordings, browser opus compression (64 kbit/s) dropped
+accuracy from 58.8 % to 52.4 % and changed 23 % of predictions. The app therefore records the voice
+sample as uncompressed WAV with browser noise suppression / echo cancellation / auto-gain off.
+Real microphones and natural (not acted) speech will probably still score lower than these numbers.
+
 ## Turning it on in EMORA
 
 Copy `voice_model.npz` and `voice_model_meta.json` to the server and set:

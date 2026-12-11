@@ -4,9 +4,12 @@ Enable with:
     VOICE_EMOTION_ADAPTER=app.adapters.voice_mlp:create
     VOICE_MODEL_DIR=/path/to/artifacts   (voice_model.npz + voice_model_meta.json)
 
-The adapter refuses to load unless the export embeds a PASSED feature verification
-(the 44 base features must be reproducible), so an unverified extraction can never
-produce predictions. Inference is plain numpy; PyTorch is not needed on the server."""
+The adapter refuses to load unless the export embeds EITHER
+  - a PASSED feature verification (all 44 base features reproduced exactly from audio), OR
+  - a PASSED end-to-end validation (ml/voice/validate_end_to_end.py): the full app extraction
+    was run on held-out Test recordings and the model's accuracy and predictions were measured
+    against the original training features.
+Without one of those, no prediction is ever made. Inference is plain numpy (no PyTorch)."""
 
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ import numpy as np
 
 log = logging.getLogger("emora.voice")
 
+DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "models" / "voice"
 MIN_SECONDS = 1.0
 MIN_RMS = 1e-4
 
@@ -49,8 +53,17 @@ class VoiceMLPAdapter:
         d = Path(model_dir)
         self.meta = json.loads((d / "voice_model_meta.json").read_text())
         ver = self.meta.get("feature_verification") or {}
-        if not ver.get("passed") or not self.meta.get("base44_config"):
-            raise RuntimeError("voice model export has no passed feature verification; refusing to load")
+        e2e = self.meta.get("end_to_end_validation") or {}
+        if not self.meta.get("base44_config") or not (ver.get("passed") or e2e.get("passed")):
+            raise RuntimeError("voice model export has no passed feature verification or end-to-end validation; "
+                               "refusing to load")
+        if ver.get("passed"):
+            self.validation_note = "features verified identical to the training features"
+        else:
+            self.validation_note = (f"pitch/jitter features reproduced (not identical); validated on "
+                                    f"{e2e.get('recordings')} held-out recordings: accuracy "
+                                    f"{e2e.get('accuracy_app_features')} vs {e2e.get('accuracy_original_features')} "
+                                    f"with the original features")
         with np.load(d / "voice_model.npz") as z:
             self.weights = {k: z[k] for k in z.files}
         self.labels: list[str] = self.meta["labels"]
@@ -78,9 +91,12 @@ class VoiceMLPAdapter:
                             "features may differ slightly", name, mod.__version__, want)
 
     def features(self, wav_path: str) -> np.ndarray:
-        from app.adapters.voice_features import extract_base44, extract_frequency16, load_audio
+        from app.adapters.voice_features import AudioDecodeError, decode_audio, extract_base44, extract_frequency16
 
-        y, sr = load_audio(wav_path, self.cfg.sr)
+        try:
+            y, sr = decode_audio(wav_path, self.cfg.sr or 16000)
+        except AudioDecodeError as exc:
+            raise VoiceQualityError(f"The recording could not be read ({exc}).") from exc
         dur = len(y) / sr if sr else 0
         if dur < MIN_SECONDS:
             raise VoiceQualityError(f"Recording too short ({dur:.1f} s); speak for at least {MIN_SECONDS:.0f} s.")
@@ -89,7 +105,7 @@ class VoiceMLPAdapter:
         feats = extract_base44(y, self.cfg, sr=sr)
         if any(c.startswith(("Formant_", "SpectralFlux", "SpectralFlatness", "SpectralEntropy", "HNR"))
                for c in self.feature_order):
-            feats.update(extract_frequency16(wav_path))
+            feats.update(extract_frequency16(y=y.astype(np.float64), sr=sr))
         if feats.get("F0_Mean", 0) == 0:
             raise VoiceQualityError("No voiced speech was detected in the recording.")
         x = np.array([[feats[c] for c in self.feature_order]], dtype=np.float64)
@@ -104,7 +120,5 @@ class VoiceMLPAdapter:
 def create() -> VoiceMLPAdapter:
     from app.core.config import get_settings
 
-    d = get_settings().voice_model_dir or os.environ.get("VOICE_MODEL_DIR")
-    if not d:
-        raise RuntimeError("VOICE_MODEL_DIR is not set")
+    d = get_settings().voice_model_dir or os.environ.get("VOICE_MODEL_DIR") or str(DEFAULT_MODEL_DIR)
     return VoiceMLPAdapter(d)

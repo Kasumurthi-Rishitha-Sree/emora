@@ -47,6 +47,7 @@ cd frontend && npm run build && npx eslint src --ext ts,tsx
 | Assessment: face-only, camera unavailable, transcription failure, voice unavailable, completion, closed session | yes | pytest (stand-in face model) + E2E (models off) | pass |
 | Face model quality gates (invalid image, dark frame, no face ≠ neutral) | yes | pytest with real OpenCV | pass. **ViT inference itself not run** (model download blocked) |
 | Voice emotion slot ("voice emotion model not available"; plug-in adapter works) | yes | pytest + E2E | pass |
+| Voice emotion model (60-feature MLP): loads only with a passed validation; browser WAV recording; webm decode; API | yes | pytest + held-out Test (1,224 CREMA-D recordings) + Chrome check with model on | 57.8 % accuracy / macro F1 0.58 on unseen speakers; pitch features reproduced, not identical (see ml/voice/README.md) |
 | Speech transcription | yes | pytest (stand-in), E2E shows honest "not installed" | **Whisper itself not run** |
 | Fusion rules (renormalisation, exclusion, reliability levels) | yes | pytest | pass |
 | Stress Evaluator V2 slot (503, never invents a score; adapter contract, input validation, history) | yes | pytest | pass |
@@ -76,6 +77,6 @@ cd frontend && npm run build && npx eslint src --ext ts,tsx
 4. **Live OpenStreetMap search not exercised.** OSM coverage of clinics in India is incomplete. Results show what exists; nothing is invented.
 5. **Delivery confirmation**: no provider webhook is connected, so statuses stop at "accepted by provider". Resend webhooks could set `delivery_status` later.
 6. **Rate limiting is per process.** It is enough for one Render instance; multiple instances would need Redis.
-7. **Voice emotion model and Stress Evaluator V2 do not exist yet.** Both show "not available".
+7. **Stress Evaluator V2 does not exist yet** and shows "Stress evaluation not available". The voice emotion model is available (switch it on with `VOICE_EMOTION_ADAPTER`); it was tested on acted studio speech only, and RAVDESS Test recordings could not be included.
 8. **Existing users and data from backend_2** (browser `localStorage` accounts and the Supabase `video_analytics` / `voice_analytics` / `chat_history` tables) are not migrated. Users register again.
 9. Not tested: Safari/Firefox, mobile layouts, accessibility with a screen reader.

@@ -1,0 +1,232 @@
+{
+  "passed": true,
+  "config": {
+    "sr": 16000,
+    "trim_top_db": null,
+    "normalize": false,
+    "n_fft": 2048,
+    "hop_length": 512,
+    "f0_method": "praat",
+    "fmin": 60.0,
+    "fmax": 400.0,
+    "jitter": "praat_local",
+    "extra": {}
+  },
+  "recordings": 1224,
+  "speakers": 18,
+  "datasets": {
+    "CREMA-D": 1224
+  },
+  "accuracy_original_features": 0.5792,
+  "accuracy_app_features": 0.5784,
+  "macro_f1_original_features": 0.5814,
+  "macro_f1_app_features": 0.5806,
+  "prediction_agreement": 0.9453,
+  "mean_max_probability_difference": 0.0275,
+  "criteria": {
+    "max_accuracy_drop": 0.01,
+    "min_agreement": 0.9
+  },
+  "features_not_identical": {
+    "F0_Mean": 0.00902,
+    "F0_Median": 0.00384,
+    "F0_Std": 0.03294,
+    "F0_Variance": 0.06568,
+    "F0_Min": 0.00579,
+    "F0_Max": 0.00333,
+    "F0_Range": 0.01546,
+    "Jitter": 0.07162
+  },
+  "test_metrics_original_features": {
+    "accuracy": 0.5792,
+    "macro_f1": 0.5814,
+    "per_class": {
+      "angry": {
+        "precision": 0.7990654205607477,
+        "recall": 0.6785714285714286,
+        "f1-score": 0.7339055793991416,
+        "support": 252.0
+      },
+      "fear": {
+        "precision": 0.4537037037037037,
+        "recall": 0.5833333333333334,
+        "f1-score": 0.5104166666666666,
+        "support": 252.0
+      },
+      "happy": {
+        "precision": 0.615819209039548,
+        "recall": 0.43253968253968256,
+        "f1-score": 0.5081585081585082,
+        "support": 252.0
+      },
+      "neutral": {
+        "precision": 0.5425101214574899,
+        "recall": 0.6203703703703703,
+        "f1-score": 0.5788336933045356,
+        "support": 216.0
+      },
+      "sad": {
+        "precision": 0.5648854961832062,
+        "recall": 0.5873015873015873,
+        "f1-score": 0.5758754863813229,
+        "support": 252.0
+      },
+      "accuracy": 0.579248366013072,
+      "macro avg": {
+        "precision": 0.5951967901889391,
+        "recall": 0.5804232804232805,
+        "f1-score": 0.581437986782035,
+        "support": 1224.0
+      },
+      "weighted avg": {
+        "precision": 0.5967463980928052,
+        "recall": 0.579248366013072,
+        "f1-score": 0.5815145836490203,
+        "support": 1224.0
+      }
+    },
+    "confusion_matrix": [
+      [
+        171,
+        31,
+        31,
+        17,
+        2
+      ],
+      [
+        8,
+        147,
+        21,
+        18,
+        58
+      ],
+      [
+        32,
+        57,
+        109,
+        39,
+        15
+      ],
+      [
+        3,
+        30,
+        10,
+        134,
+        39
+      ],
+      [
+        0,
+        59,
+        6,
+        39,
+        148
+      ]
+    ],
+    "labels": [
+      "angry",
+      "fear",
+      "happy",
+      "neutral",
+      "sad"
+    ]
+  },
+  "test_metrics_app_features": {
+    "accuracy": 0.5784,
+    "macro_f1": 0.5806,
+    "per_class": {
+      "angry": {
+        "precision": 0.8084112149532711,
+        "recall": 0.6865079365079365,
+        "f1-score": 0.7424892703862661,
+        "support": 252.0
+      },
+      "fear": {
+        "precision": 0.45180722891566266,
+        "recall": 0.5952380952380952,
+        "f1-score": 0.5136986301369864,
+        "support": 252.0
+      },
+      "happy": {
+        "precision": 0.6206896551724138,
+        "recall": 0.42857142857142855,
+        "f1-score": 0.5070422535211268,
+        "support": 252.0
+      },
+      "neutral": {
+        "precision": 0.5303643724696356,
+        "recall": 0.6064814814814815,
+        "f1-score": 0.5658747300215983,
+        "support": 216.0
+      },
+      "sad": {
+        "precision": 0.5680933852140078,
+        "recall": 0.5793650793650794,
+        "f1-score": 0.5736738703339882,
+        "support": 252.0
+      },
+      "accuracy": 0.5784313725490197,
+      "macro avg": {
+        "precision": 0.5958731713449982,
+        "recall": 0.5792328042328043,
+        "f1-score": 0.5805557508799932,
+        "support": 1224.0
+      },
+      "weighted avg": {
+        "precision": 0.5977999007236854,
+        "recall": 0.5784313725490197,
+        "f1-score": 0.5809875456111223,
+        "support": 1224.0
+      }
+    },
+    "confusion_matrix": [
+      [
+        173,
+        28,
+        31,
+        18,
+        2
+      ],
+      [
+        7,
+        150,
+        20,
+        19,
+        56
+      ],
+      [
+        31,
+        58,
+        108,
+        40,
+        15
+      ],
+      [
+        3,
+        36,
+        8,
+        131,
+        38
+      ],
+      [
+        0,
+        60,
+        7,
+        39,
+        146
+      ]
+    ],
+    "labels": [
+      "angry",
+      "fear",
+      "happy",
+      "neutral",
+      "sad"
+    ]
+  },
+  "versions": {
+    "librosa": "1.0.1",
+    "parselmouth": "0.4.7",
+    "numpy": "2.5.5"
+  },
+  "checkpoint": "mlp60.pt"
+}

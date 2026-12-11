@@ -185,7 +185,7 @@ def test_import_trained_checkpoint_keeps_feature_order_by_name(tmp_path, monkeyp
 
     r = run()
     assert r.returncode == 0, r.stderr
-    assert "numpy output matches PyTorch" in r.stdout and "refuse to load" in r.stdout
+    assert "numpy output matches PyTorch" in r.stdout and "will refuse" in r.stdout
     with pytest.raises(RuntimeError, match="no passed feature verification"):
         VoiceMLPAdapter(tmp_path / "out")
 
@@ -200,7 +200,7 @@ def test_import_trained_checkpoint_keeps_feature_order_by_name(tmp_path, monkeyp
     canon = BASE44 + FREQUENCY16
     import app.adapters.voice_features as vf
     monkeypatch.setattr(vf, "extract_base44", lambda y, cfg, sr=None: {c: float(canon.index(c) + 1) for c in BASE44})
-    monkeypatch.setattr(vf, "extract_frequency16", lambda p: {c: float(canon.index(c) + 1) for c in FREQUENCY16})
+    monkeypatch.setattr(vf, "extract_frequency16", lambda *a, **k: {c: float(canon.index(c) + 1) for c in FREQUENCY16})
     x = a.features(str(voice_like(tmp_path / "v.wav")))[0]
     assert x.tolist() == [float(canon.index(c) + 1) for c in order]
 
@@ -228,3 +228,105 @@ def test_importer_rejects_mismatched_scaler(tmp_path):
                         str(tmp_path / "order.json"), "--out", str(tmp_path / "out")], capture_output=True, text=True)
     assert r.returncode != 0 and "Refusing to import" in r.stderr
     assert not (tmp_path / "out").exists()
+
+
+def _e2e_export(d: Path, e2e_passed=True):
+    _fake_export(d, passed=False)
+    meta = json.loads((d / "voice_model_meta.json").read_text())
+    meta["base44_config"] = Base44Config(sr=16000, f0_method="praat", fmin=60, fmax=400, jitter="praat_local").as_dict()
+    meta["end_to_end_validation"] = {"passed": e2e_passed, "recordings": 1224, "accuracy_app_features": 0.5784,
+                                     "accuracy_original_features": 0.5792}
+    (d / "voice_model_meta.json").write_text(json.dumps(meta))
+
+
+def test_adapter_accepts_end_to_end_validation_and_says_so(tmp_path):
+    _e2e_export(tmp_path)
+    a = VoiceMLPAdapter(tmp_path)
+    assert "reproduced (not identical)" in a.validation_note and "1224" in a.validation_note
+    probs = a.predict(str(voice_like(tmp_path / "v.wav")))
+    assert sum(probs.values()) == pytest.approx(1)
+
+    from app.services.model_registry import _AdapterSlot
+
+    slot = _AdapterSlot("voice_emotion_adapter", "voice emotion model not available")
+    slot.override = a
+    assert slot.status().available and "reproduced (not identical)" in slot.status().message
+
+
+def test_adapter_refuses_failed_end_to_end_validation(tmp_path):
+    _e2e_export(tmp_path, e2e_passed=False)
+    with pytest.raises(RuntimeError, match="refusing to load"):
+        VoiceMLPAdapter(tmp_path)
+
+
+def test_browser_webm_recording_is_decoded(tmp_path):
+    import shutil
+
+    from app.adapters.voice_features import decode_audio
+
+    try:
+        import av  # noqa: F401
+        have_av = True
+    except ImportError:
+        have_av = False
+    if not (have_av or shutil.which("ffmpeg")):
+        pytest.skip("no webm decoder (PyAV or ffmpeg) installed")
+    wav = voice_like(tmp_path / "v.wav", seconds=2.0)
+    webm = tmp_path / "v.webm"
+    if shutil.which("ffmpeg"):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-ar", "48000", "-c:a", "libopus", str(webm)],
+                       check=True)
+    else:
+        pytest.skip("ffmpeg needed to create the test webm")
+    y, sr = decode_audio(str(webm), 16000)
+    assert sr == 16000 and abs(len(y) / sr - 2.0) < 0.1
+    y_wav, _ = decode_audio(str(wav), 16000)
+    ref, _ = librosa.load(str(wav), sr=16000)
+    assert np.array_equal(y_wav, ref)  # wav path is identical to how the training features were loaded
+    _e2e_export(tmp_path / "m" if (tmp_path / "m").mkdir() is None else tmp_path)
+    probs = VoiceMLPAdapter(tmp_path / "m").predict(str(webm))
+    assert set(probs) == {"angry", "fear", "happy", "neutral", "sad"}
+
+
+def test_unreadable_recording_is_low_quality_not_a_crash(tmp_path):
+    _e2e_export(tmp_path)
+    bad = tmp_path / "bad.webm"
+    bad.write_bytes(b"not audio" * 500)
+    with pytest.raises(VoiceQualityError, match="could not be read"):
+        VoiceMLPAdapter(tmp_path).predict(str(bad))
+
+
+SHIPPED = ROOT / "backend" / "models" / "voice"
+
+
+@pytest.mark.skipif(not (SHIPPED / "voice_model_meta.json").exists(), reason="no shipped voice model")
+def test_shipped_voice_model_loads_and_is_honestly_labelled(tmp_path):
+    a = VoiceMLPAdapter(SHIPPED)
+    assert a.meta["labels"] == ["angry", "fear", "happy", "neutral", "sad"] and len(a.feature_order) == 60
+    e2e = a.meta["end_to_end_validation"]
+    assert e2e["passed"] and e2e["recordings"] >= 1000 and e2e["prediction_agreement"] >= 0.9
+    assert not a.meta["feature_verification"]["passed"]  # exact verification did NOT pass; never claimed
+    assert set(e2e["features_not_identical"]) <= {"F0_Mean", "F0_Median", "F0_Std", "F0_Variance", "F0_Min",
+                                                   "F0_Max", "F0_Range", "Jitter"}
+    probs = a.predict(str(voice_like(tmp_path / "v.wav")))
+    assert sum(probs.values()) == pytest.approx(1)
+
+
+@pytest.mark.skipif(not (SHIPPED / "voice_model_meta.json").exists(), reason="no shipped voice model")
+def test_audio_endpoint_with_shipped_model(client, auth, tmp_path):
+    from app.services.model_registry import voice_slot
+
+    voice_slot.override = VoiceMLPAdapter(SHIPPED)
+    try:
+        sid = client.post("/api/assessments", headers=auth, json={}).json()["id"]
+        wav = voice_like(tmp_path / "v.wav", seconds=2.0)
+        r = client.post(f"/api/assessments/{sid}/audio", headers=auth,
+                        files={"audio": ("recording.wav", wav.read_bytes(), "audio/wav")})
+        assert r.status_code == 200, r.text
+        v = r.json()["voice"]
+        assert v["status"] == "ok" and sum(v["probabilities"].values()) == pytest.approx(1, abs=1e-3)
+        assert v["model_version"].startswith("voice-emotion-mlp-60f-imported")
+        done = client.post(f"/api/assessments/{sid}/complete", headers=auth).json()
+        assert "voice" in str(done)
+    finally:
+        voice_slot.override = None

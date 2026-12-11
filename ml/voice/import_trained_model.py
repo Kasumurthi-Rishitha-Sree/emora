@@ -134,6 +134,8 @@ def main():
     ap.add_argument("--feature-order", required=True)
     ap.add_argument("--metadata")
     ap.add_argument("--verification", help="feature_verification.json from verify_features.py")
+    ap.add_argument("--validation", help="end_to_end_validation.json from validate_end_to_end.py "
+                                         "(used when exact feature verification is not possible)")
     ap.add_argument("--features-csv", help="combined_features_44.csv (for the Test evaluation)")
     ap.add_argument("--split-csv", help="speaker_independent_split_corrected.csv (for the Test evaluation)")
     ap.add_argument("--frequency-cache", help="frequency_features_cache.csv (optional; covers Train only)")
@@ -158,6 +160,12 @@ def main():
 
     verification = json.loads(Path(args.verification).read_text()) if args.verification else None
     passed = bool(verification and verification.get("passed"))
+    validation = json.loads(Path(args.validation).read_text()) if args.validation else None
+    v_passed = bool(validation and validation.get("passed"))
+    if v_passed and validation.get("checkpoint") not in (None, Path(args.checkpoint).name):
+        sys.exit("The end-to-end validation was made for a different checkpoint.")
+    if metrics is None and v_passed:
+        metrics = validation["test_metrics_app_features"]
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -168,10 +176,14 @@ def main():
         "feature_set": "44+frequency16" if len(order) == 60 else "44",
         "feature_order": order, "labels": LABELS,
         "scaler_mean": scaler.mean_.tolist(), "scaler_scale": scaler.scale_.tolist(), "bn_eps": 1e-5,
-        "base44_config": verification["config"] if passed else None,
+        "base44_config": verification["config"] if passed else (validation["config"] if v_passed else None),
         "feature_verification": {"passed": passed,
                                  "files_checked": verification.get("files_checked", 0) if verification else 0,
                                  "versions": verification.get("versions") if verification else None},
+        "end_to_end_validation": ({k: validation[k] for k in (
+            "passed", "recordings", "speakers", "datasets", "accuracy_original_features", "accuracy_app_features",
+            "macro_f1_original_features", "macro_f1_app_features", "prediction_agreement",
+            "features_not_identical", "criteria", "versions")} if validation else None),
         "test_metrics": metrics,
         "training": {k: meta_in.get(k) for k in ("training_data", "training_recordings", "epochs", "batch_size",
                                                  "learning_rate", "weight_decay", "focal_gamma",
@@ -183,9 +195,13 @@ def main():
     }
     (out / "voice_model_meta.json").write_text(json.dumps(meta, indent=2))
     print(f"\nWrote {out}/voice_model.npz and voice_model_meta.json")
-    if not passed:
-        print("NOTE: no PASSED feature verification embedded, so the backend will refuse to load this model.\n"
-              "      Run ml/voice/verify_features.py on the dataset audio, then re-run this with --verification.")
+    if passed:
+        print("Feature verification PASSED: the backend will load this model.")
+    elif v_passed:
+        print("End-to-end validation PASSED (features reproduced, not identical): the backend will load this model.")
+    else:
+        print("NOTE: no PASSED feature verification or end-to-end validation embedded, so the backend will refuse\n"
+              "      to load this model. Run verify_features.py or validate_end_to_end.py first.")
 
 
 if __name__ == "__main__":

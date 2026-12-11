@@ -62,6 +62,70 @@ def load_audio(path: str, sr: int | None) -> tuple[np.ndarray, int]:
     return y, int(s)
 
 
+class AudioDecodeError(Exception):
+    pass
+
+
+def _decode_av(path: str) -> tuple[np.ndarray, int]:
+    import av  # PyAV, installed with faster-whisper; reads webm/opus, ogg, mp4/aac, wav
+
+    with av.open(str(path)) as container:
+        stream = next(s for s in container.streams if s.type == "audio")
+        rate = stream.codec_context.sample_rate or stream.rate
+        resampler = av.AudioResampler(format="flt", layout="mono", rate=rate)
+        chunks = []
+        for frame in container.decode(stream):
+            for out in resampler.resample(frame):
+                chunks.append(out.to_ndarray().reshape(-1))
+        for out in resampler.resample(None):
+            chunks.append(out.to_ndarray().reshape(-1))
+    if not chunks:
+        raise AudioDecodeError("no audio frames")
+    return np.concatenate(chunks).astype(np.float32), int(rate)
+
+
+def _decode_ffmpeg(path: str) -> tuple[np.ndarray, int]:
+    import shutil
+    import subprocess
+
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        raise AudioDecodeError("ffmpeg not installed")
+    rate = 48000
+    proc = subprocess.run([exe, "-v", "error", "-i", str(path), "-ac", "1", "-ar", str(rate), "-f", "f32le", "-"],
+                          capture_output=True, timeout=60)
+    if proc.returncode != 0 or not proc.stdout:
+        raise AudioDecodeError(proc.stderr.decode(errors="replace")[:200] or "ffmpeg failed")
+    return np.frombuffer(proc.stdout, dtype=np.float32).copy(), rate
+
+
+def decode_audio(path: str, target_sr: int = 16000) -> tuple[np.ndarray, int]:
+    """Any browser recording (webm/opus, ogg, mp4, wav) -> mono float32 at target_sr.
+    Resampling uses librosa's default (soxr_hq), the same as librosa.load(sr=16000) used for
+    the training features."""
+    import librosa
+    import soundfile as sf
+
+    errors = []
+    y = rate = None
+    try:
+        data, rate = sf.read(str(path), dtype="float32", always_2d=True)
+        y = data.mean(axis=1)
+    except Exception as exc:  # noqa: BLE001 - not a format libsndfile reads
+        errors.append(f"soundfile: {type(exc).__name__}")
+        for decoder in (_decode_av, _decode_ffmpeg):
+            try:
+                y, rate = decoder(path)
+                break
+            except Exception as exc2:  # noqa: BLE001
+                errors.append(f"{decoder.__name__[8:]}: {type(exc2).__name__}")
+    if y is None:
+        raise AudioDecodeError("could not decode the recording (" + "; ".join(errors) + ")")
+    if rate != target_sr:
+        y = librosa.resample(y, orig_sr=rate, target_sr=target_sr)
+    return np.ascontiguousarray(y, dtype=np.float32), target_sr
+
+
 def _prep(y: np.ndarray, cfg: Base44Config) -> np.ndarray:
     import librosa
 

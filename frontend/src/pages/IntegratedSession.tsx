@@ -5,7 +5,7 @@ import { Camera, CameraOff, CheckCircle2, Mic } from 'lucide-react';
 import { assessmentsApi } from '../api';
 import { ApiError, errorMessage } from '../api/client';
 import type { AssessmentSession, ModalityPrediction, ModelStatus, Safety } from '../api/types';
-import { useAudioRecorder } from '../hooks/useAudioRecorder';
+import { usePcmRecorder } from '../hooks/usePcmRecorder';
 import { useCameraFrames } from '../hooks/useCameraFrames';
 import { useTheme } from '../context/ThemeContext';
 import { NeonButton } from '../components/NeonButton';
@@ -43,7 +43,7 @@ export const IntegratedSession = () => {
   const [completing, setCompleting] = useState(false);
   const [result, setResult] = useState<AssessmentSession | null>(null);
   const sessionRef = useRef<AssessmentSession | null>(null);
-  const emotionRecorder = useAudioRecorder();
+  const emotionRecorder = usePcmRecorder();
   const lastEmotionBlobRef = useRef<Blob | null>(null);
 
   useEffect(() => {
@@ -209,6 +209,12 @@ export const IntegratedSession = () => {
               <div className="mb-4">
                 <Unavailable title="Voice emotion model not available" message="Recordings are still transcribed (if speech-to-text is available), but no voice emotion is predicted." />
               </div>
+            )}
+            {models && models.voice.available && (
+              <p className="mb-4 text-xs text-gray-400">
+                Voice emotion is an estimate (about 58% accurate on unseen speakers in testing, with acted studio speech;
+                everyday microphones may do worse). Speak naturally for a few seconds in a quiet room.
+              </p>
             )}
             <NeonButton
               onClick={emotionRecorder.isRecording ? emotionRecorder.stopRecording : () => emotionRecorder.startRecording(10000)}
