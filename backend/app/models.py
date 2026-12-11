@@ -74,17 +74,31 @@ class HabitLog(Base):
 
 
 class Follow(Base):
-    """follower asks to follow followee; followee accepts. Only the followee can mark the follower as close."""
+    """follower asks to follow followee; followee accepts."""
 
     __tablename__ = "follows"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     follower_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
     followee_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)  # pending | accepted
-    close: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false(), nullable=False)
+    close: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false(), nullable=False)  # unused (see CloseFriendship)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     __table_args__ = (UniqueConstraint("follower_id", "followee_id", name="uq_follow_pair"),)
+
+
+class CloseFriendship(Base):
+    """Mutual close friends: one person asks, the other accepts. Stored once per pair (user_a < user_b)."""
+
+    __tablename__ = "close_friendships"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_a: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user_b: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    requested_by: Mapped[str] = mapped_column(String(36), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)  # pending | accepted
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (UniqueConstraint("user_a", "user_b", name="uq_close_pair"),)
 
 
 class XPEvent(Base):

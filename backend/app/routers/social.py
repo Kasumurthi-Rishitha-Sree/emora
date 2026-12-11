@@ -1,11 +1,12 @@
 """Community: usernames, search, follow requests, close connections, profiles and leaderboards.
 
 Who sees what
-  - Anyone signed in: username, name, bio, level and XP, streaks, badges, leaderboard position.
+  - Anyone signed in: username, name, bio, level and XP, day streak, badges, leaderboard position.
   - Accepted followers: habit trends (water, sleep, exercise, caffeine, steps), each habit only if the owner
     shares it with "followers" (or "close" and the viewer is close).
-  - Close connections (followers the owner marked as close): a LIMITED mood view, if the owner allows it:
-    the main check-in feeling per day and whether the day was mostly pleasant or difficult.
+  - Close friends (mutual: once two people are connected, either can ask, the other accepts): a LIMITED mood
+    view, if the owner allows it (main check-in feeling per day, mostly pleasant or difficult), and habits the
+    owner shares with "close" only.
   - Never shared with anyone: journal text, chats, live-session results, strain estimates, crisis or SOS data,
     check-in intensity or notes, email address.
 """
@@ -25,7 +26,7 @@ from app.core.ratelimit import limiter
 from app.core.timeutil import as_utc, safe_zone
 from app.db import get_db
 from app.deps import get_current_user
-from app.models import CheckIn, Follow, User, XPEvent, utcnow
+from app.models import CheckIn, CloseFriendship, Follow, User, XPEvent, utcnow
 from app.services import gamification as game
 from app.services import habits as habit_svc
 from app.services.audit import audit
@@ -75,16 +76,38 @@ def _by_username(db: Session, username: str) -> User:
     return u
 
 
+def _closeness(db: Session, x: str, y: str) -> CloseFriendship | None:
+    a, b = sorted((x, y))
+    return db.scalar(select(CloseFriendship).where(CloseFriendship.user_a == a, CloseFriendship.user_b == b))
+
+
+def connected(db: Session, x: str, y: str) -> bool:
+    """Accepted follow in either direction."""
+    return db.scalar(select(Follow.id).where(Follow.status == "accepted", or_(
+        (Follow.follower_id == x) & (Follow.followee_id == y),
+        (Follow.follower_id == y) & (Follow.followee_id == x)))) is not None
+
+
+def _drop_closeness_if_disconnected(db: Session, x: str, y: str) -> None:
+    c = _closeness(db, x, y)
+    if c and not connected(db, x, y):
+        db.delete(c)
+
+
 def relationship(db: Session, viewer: User, other: User) -> dict:
     if viewer.id == other.id:
-        return {"self": True, "you_follow": "accepted", "follows_you": True, "you_are_close": True,
-                "they_are_close": False}
+        return {"self": True, "you_follow": "accepted", "follows_you": True, "connected": True, "close": True,
+                "close_request": "none", "request_from_them": False}
     out_f = _follow(db, viewer.id, other.id)
     in_f = _follow(db, other.id, viewer.id)
+    c = _closeness(db, viewer.id, other.id)
+    close_request = "none"
+    if c and c.status == "pending":
+        close_request = "sent" if c.requested_by == viewer.id else "received"
     return {"self": False, "you_follow": out_f.status if out_f else "none",
             "follows_you": bool(in_f and in_f.status == "accepted"),
-            "you_are_close": bool(out_f and out_f.status == "accepted" and out_f.close),  # they marked you close
-            "they_are_close": bool(in_f and in_f.status == "accepted" and in_f.close),  # you marked them close
+            "connected": bool((out_f and out_f.status == "accepted") or (in_f and in_f.status == "accepted")),
+            "close": bool(c and c.status == "accepted"), "close_request": close_request,
             "request_from_them": bool(in_f and in_f.status == "pending")}
 
 
@@ -117,7 +140,7 @@ def limited_mood(db: Session, owner: User, days: int = 14) -> dict:
     return {"days": out,
             "latest": ({"feelings": latest.emotions[:3],
                         "date": as_utc(latest.created_at).astimezone(zone).date().isoformat()} if latest else None),
-            "note": "Shared with close connections only: main check-in feeling per day. Journal, chats, sessions "
+            "note": "Shared with close friends only: main check-in feeling per day. Journal, chats, sessions "
                     "and anything more detailed are never shared."}
 
 
@@ -150,8 +173,12 @@ def _me_out(db: Session, user: User) -> dict:
                                                                     Follow.status == "accepted")) or 0,
         "requests": db.scalar(select(func.count(Follow.id)).where(Follow.followee_id == user.id,
                                                                    Follow.status == "pending")) or 0,
-        "close": db.scalar(select(func.count(Follow.id)).where(Follow.followee_id == user.id,
-                                                                Follow.status == "accepted", Follow.close.is_(True))) or 0,
+        "close": db.scalar(select(func.count(CloseFriendship.id)).where(
+            CloseFriendship.status == "accepted",
+            or_(CloseFriendship.user_a == user.id, CloseFriendship.user_b == user.id))) or 0,
+        "close_requests": db.scalar(select(func.count(CloseFriendship.id)).where(
+            CloseFriendship.status == "pending", CloseFriendship.requested_by != user.id,
+            or_(CloseFriendship.user_a == user.id, CloseFriendship.user_b == user.id))) or 0,
     }
     return {"username": user.username, "display_name": user.display_name, "bio": user.bio,
             "habit_audience": habit_svc.audience(user), "mood_for_close": user.mood_for_close,
@@ -228,6 +255,8 @@ def unfollow(username: str, user: User = Depends(get_current_user), db: Session 
     f = _follow(db, user.id, other.id)
     if f:
         db.delete(f)
+        db.flush()
+        _drop_closeness_if_disconnected(db, user.id, other.id)
         db.commit()
     return card(db, user, other)
 
@@ -262,8 +291,8 @@ def answer_request(fid: str, action: Literal["accept", "decline"], user: User = 
 @router.get("/followers")
 def followers(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = db.scalars(select(Follow).where(Follow.followee_id == user.id, Follow.status == "accepted")
-                      .order_by(Follow.close.desc(), Follow.accepted_at.desc())).all()
-    return {"items": [{**card(db, user, db.get(User, f.follower_id)), "close": f.close} for f in rows]}
+                      .order_by(Follow.accepted_at.desc())).all()
+    return {"items": [card(db, user, db.get(User, f.follower_id)) for f in rows]}
 
 
 @router.get("/following")
@@ -272,20 +301,63 @@ def following(user: User = Depends(get_current_user), db: Session = Depends(get_
     return {"items": [{**card(db, user, db.get(User, f.followee_id)), "status": f.status} for f in rows]}
 
 
-class CloseIn(BaseModel):
-    close: bool
+# ------------------------------------------------------------------ close friends (mutual)
+@router.get("/close")
+def close_friends(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(select(CloseFriendship).where(
+        or_(CloseFriendship.user_a == user.id, CloseFriendship.user_b == user.id))
+        .order_by(CloseFriendship.created_at.desc())).all()
+    out = {"friends": [], "incoming": [], "outgoing": []}
+    for c in rows:
+        other = db.get(User, c.user_b if c.user_a == user.id else c.user_a)
+        bucket = "friends" if c.status == "accepted" else "outgoing" if c.requested_by == user.id else "incoming"
+        out[bucket].append(card(db, user, other))
+    return out
 
 
-@router.patch("/followers/{username}")
-def set_close(username: str, body: CloseIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+@router.post("/close/{username}", status_code=201)
+def request_close(username: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Ask a connection to be close friends. If they already asked you, this accepts."""
+    limiter.check(f"close:{user.id}", limit=40, window_seconds=3600)
     other = _by_username(db, username)
-    f = _follow(db, other.id, user.id)
-    if not f or f.status != "accepted":
-        raise APIError(409, "not_a_follower", "Only people who follow you can be close connections.")
-    f.close = body.close
-    audit(db, user.id, "close_connection_set", other=other.id, close=body.close)
+    if other.id == user.id:
+        raise APIError(422, "self_close", "You can't be your own close friend.")
+    if not connected(db, user.id, other.id):
+        raise APIError(409, "not_connected", "You can only ask people you're connected with (one of you follows the other).")
+    c = _closeness(db, user.id, other.id)
+    if not c:
+        a, b = sorted((user.id, other.id))
+        db.add(CloseFriendship(user_a=a, user_b=b, requested_by=user.id))
+        audit(db, user.id, "close_requested", other=other.id)
+    elif c.status == "pending" and c.requested_by != user.id:
+        c.status, c.accepted_at = "accepted", utcnow()
+        audit(db, user.id, "close_accepted", other=other.id)
     db.commit()
-    return {**card(db, user, other), "close": f.close}
+    return card(db, user, other)
+
+
+@router.post("/close/{username}/accept")
+def accept_close(username: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    other = _by_username(db, username)
+    c = _closeness(db, user.id, other.id)
+    if not c or c.status != "pending" or c.requested_by == user.id:
+        raise not_found("Close friend request")
+    c.status, c.accepted_at = "accepted", utcnow()
+    audit(db, user.id, "close_accepted", other=other.id)
+    db.commit()
+    return card(db, user, other)
+
+
+@router.delete("/close/{username}")
+def end_close(username: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Decline, cancel, or end a close friendship. Either person can do this at any time."""
+    other = _by_username(db, username)
+    c = _closeness(db, user.id, other.id)
+    if c:
+        db.delete(c)
+        audit(db, user.id, "close_ended", other=other.id)
+        db.commit()
+    return card(db, user, other)
 
 
 @router.delete("/followers/{username}")
@@ -294,6 +366,8 @@ def remove_follower(username: str, user: User = Depends(get_current_user), db: S
     f = _follow(db, other.id, user.id)
     if f:
         db.delete(f)
+        db.flush()
+        _drop_closeness_if_disconnected(db, user.id, other.id)
         db.commit()
     return {"removed": bool(f)}
 
@@ -305,17 +379,17 @@ def profile(username: str, user: User = Depends(get_current_user), db: Session =
     rel = relationship(db, user, owner)
     is_self = rel["self"]
     follower = is_self or rel["you_follow"] == "accepted"
-    close = is_self or rel["you_are_close"]
+    close = is_self or rel["close"]
     prog = game.summary(db, owner)
     out = {**card(db, user, owner), "xp_week": prog["xp_week"], "level_info": {k: prog[k] for k in (
         "level", "xp", "level_start", "next_level_at", "progress")},
-        "streaks": prog["streaks"], "badges": prog["badges"], "hidden": {}}
+        "streak": prog["streak"], "badges": prog["badges"], "hidden": {}}
     aud = habit_svc.audience(owner)
     if follower:
         visible = [k for k, a in aud.items() if is_self or a == "followers" or (a == "close" and close)]
         out["habits"] = habit_svc.series(db, owner, 30, visible) if visible else None
         if len(visible) < len(aud):
-            out["hidden"]["some_habits"] = "Some habits are private or shared only with close connections."
+            out["hidden"]["some_habits"] = "Some habits are private or shared only with close friends."
     else:
         out["habits"] = None
         out["hidden"]["habits"] = "Follow and be accepted to see habit trends."
@@ -323,7 +397,7 @@ def profile(username: str, user: User = Depends(get_current_user), db: Session =
         out["mood"] = limited_mood(db, owner)
     else:
         out["mood"] = None
-        out["hidden"]["mood"] = ("Only close connections can see a limited mood view." if owner.mood_for_close
+        out["hidden"]["mood"] = ("Only close friends can see a limited mood view." if owner.mood_for_close
                                  else f"{owner.display_name} doesn't share mood.")
     return out
 

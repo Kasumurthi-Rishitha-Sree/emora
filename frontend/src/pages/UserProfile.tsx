@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Heart, Lock } from 'lucide-react';
+import { Notice } from '../components/ui';
 import { socialApi, type Profile } from '../api/community';
 import { errorMessage } from '../api/client';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { GlassCard, PageShell, Pill, SmallButton } from '../components/ui';
-import { BadgeGrid, HabitCharts, LevelRing, MoodStrip, StreakChips, XpBar } from '../components/community';
+import { BadgeGrid, CloseButton, HabitCharts, LevelRing, MoodStrip, StreakChip, XpBar } from '../components/community';
 
 export const UserProfile = () => {
   const { username = '' } = useParams();
   const [p, setP] = useState<Profile | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -42,13 +44,14 @@ export const UserProfile = () => {
         ) : (
           <div className="flex items-center gap-2">
             {r.follows_you && <Pill>follows you</Pill>}
-            {r.you_are_close && <Pill tone="ok"><Heart size={11} /> close connection</Pill>}
+            <CloseButton u={p} onDone={(m) => { setNotice(m); load(); }} />
             <SmallButton tone={r.you_follow === 'none' ? 'accent' : 'default'} onClick={() => void act()}>
               {r.you_follow === 'none' ? (r.follows_you ? 'Follow back' : 'Follow') : r.you_follow === 'pending' ? 'Requested (cancel)' : 'Unfollow'}
             </SmallButton>
           </div>
         )
       }>
+      {notice && <div className="mb-4"><Notice>{notice}</Notice></div>}
       <div className="grid lg:grid-cols-3 gap-6">
         <GlassCard title="Progress" className="lg:col-span-2">
           <div className="flex flex-wrap items-center gap-4 mb-4">
@@ -58,7 +61,7 @@ export const UserProfile = () => {
               <XpBar p={p.level_info} />
             </div>
           </div>
-          <StreakChips streaks={p.streaks} />
+          <StreakChip streak={p.streak} />
         </GlassCard>
         <GlassCard title={`Badges (${p.badges.length})`}>
           <BadgeGrid earned={p.badges} />
@@ -77,7 +80,7 @@ export const UserProfile = () => {
           )}
         </GlassCard>
 
-        <GlassCard title="Mood (close connections only)" className="lg:col-span-3" icon={<Heart size={20} />}>
+        <GlassCard title="Mood (close friends only)" className="lg:col-span-3" icon={<Heart size={20} />}>
           {p.mood ? (
             <MoodStrip mood={p.mood} />
           ) : (

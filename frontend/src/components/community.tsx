@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Activity, Book, Brain, Coffee, Crown, Droplet, Flame, Footprints, Leaf, Lock, Moon, Sprout, Star, Trophy, Users,
+  Activity, Book, Brain, Coffee, Crown, Droplet, Flame, Footprints, Heart, Leaf, Lock, Moon, Sprout, Star, Trophy, Users,
 } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import type { Badge, HabitKind, HabitSeries, Profile, Progress, Streak } from '../api/community';
+import { socialApi, type Badge, type HabitKind, type HabitSeries, type Profile, type Progress, type Relationship, type Streak } from '../api/community';
 import { emotionColor } from '../utils/theme';
 
 export const HABIT_META: Record<HabitKind, { label: string; unit: string; color: string; icon: typeof Droplet }> = {
@@ -49,22 +49,57 @@ export const XpBar = ({ p }: { p: Pick<Progress, 'xp' | 'level_start' | 'next_le
   </div>
 );
 
-export const StreakChips = ({ streaks }: { streaks: Progress['streaks'] }) => {
-  const chip = (label: string, s: Streak) => (
-    <div key={label} className="rounded-lg border border-slate-700 bg-slate-800/40 px-3 py-2 text-center min-w-[92px]">
-      <div className="flex items-center justify-center gap-1 text-lg font-bold" style={{ color: s.current ? '#fb923c' : '#64748b' }}>
-        <Flame size={16} /> {s.current}
-      </div>
-      <div className="text-[11px] text-gray-400">{label}</div>
-      <div className="text-[10px] text-gray-500">best {s.best}</div>
+export const StreakChip = ({ streak }: { streak: Streak }) => (
+  <div className="inline-flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-800/40 px-4 py-2" title="Any day you check in, journal, do an exercise, log a habit or save a live session keeps it going">
+    <Flame size={22} style={{ color: streak.current ? '#fb923c' : '#64748b' }} />
+    <div>
+      <div className="text-lg font-bold text-white leading-tight">{streak.current} day{streak.current === 1 ? '' : 's'}</div>
+      <div className="text-[11px] text-gray-400">streak · best {streak.best}{streak.current > 0 && !streak.done_today ? ' · do something today to keep it' : ''}</div>
     </div>
-  );
+  </div>
+);
+
+/** Close-friend button that works from either side of a connection. */
+export const CloseButton = ({ u, onDone }: { u: { username: string; relationship: Relationship }; onDone: (msg: string) => void }) => {
+  const r = u.relationship;
+  if (r.self || !r.connected) return null;
+  const run = async (fn: () => Promise<unknown>, msg: string) => {
+    try {
+      await fn();
+      window.dispatchEvent(new Event('emora:social-changed'));
+      onDone(msg);
+    } catch (e) {
+      onDone(e instanceof Error ? e.message : 'Something went wrong.');
+    }
+  };
+  const base = 'shrink-0 inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full border';
+  if (r.close)
+    return (
+      <button className={`${base} border-pink-400/60 text-pink-200 bg-pink-500/10`} title="Close friends see each other's limited mood view. Click to end."
+        onClick={() => void run(() => socialApi.endClose(u.username), `You and @${u.username} are no longer close friends.`)}>
+        <Heart size={12} /> Close friends
+      </button>
+    );
+  if (r.close_request === 'received')
+    return (
+      <span className="flex gap-1">
+        <button className={`${base} border-pink-400/60 text-pink-200`} onClick={() => void run(() => socialApi.acceptClose(u.username), `You and @${u.username} are now close friends.`)}>
+          <Heart size={12} /> Accept close friend
+        </button>
+        <button className={`${base} border-slate-600 text-gray-400`} onClick={() => void run(() => socialApi.endClose(u.username), 'Request declined.')}>Decline</button>
+      </span>
+    );
+  if (r.close_request === 'sent')
+    return (
+      <button className={`${base} border-slate-600 text-gray-400`} title="Click to cancel" onClick={() => void run(() => socialApi.endClose(u.username), 'Request cancelled.')}>
+        <Heart size={12} /> Close request sent
+      </button>
+    );
   return (
-    <div className="flex flex-wrap gap-2">
-      {chip('check-in streak', streaks.checkin)}
-      {chip('habit streak', streaks.habits)}
-      {chip('wellness streak', streaks.wellness)}
-    </div>
+    <button className={`${base} border-slate-600 text-gray-300 hover:border-pink-400/60`}
+      onClick={() => void run(() => socialApi.requestClose(u.username), `Close friend request sent to @${u.username}. If they accept, you'll both see each other's limited mood view.`)}>
+      <Heart size={12} /> Add close friend
+    </button>
   );
 };
 

@@ -54,7 +54,7 @@ export interface Progress {
   xp_week: number;
   xp_today: number;
   daily_cap: number;
-  streaks: { checkin: Streak; habits: Streak; wellness: Streak };
+  streak: Streak;
   badges: Badge[];
   all_badges: Badge[];
 }
@@ -63,8 +63,9 @@ export interface Relationship {
   self: boolean;
   you_follow: 'none' | 'pending' | 'accepted';
   follows_you: boolean;
-  you_are_close: boolean;
-  they_are_close: boolean;
+  connected: boolean;
+  close: boolean;
+  close_request: 'none' | 'sent' | 'received';
   request_from_them?: boolean;
 }
 
@@ -84,14 +85,14 @@ export interface MyCommunity {
   habit_audience: Record<HabitKind, Audience>;
   mood_for_close: boolean;
   leaderboard_opt_in: boolean;
-  counts: { followers: number; following: number; requests: number; close: number };
+  counts: { followers: number; following: number; requests: number; close: number; close_requests: number };
   progress: Progress;
 }
 
 export interface Profile extends UserCard {
   xp_week: number;
   level_info: { level: number; xp: number; level_start: number; next_level_at: number; progress: number };
-  streaks: Progress['streaks'];
+  streak: Streak;
   badges: Badge[];
   habits: HabitSeries | null;
   mood: {
@@ -129,9 +130,12 @@ export const socialApi = {
   unfollow: (u: string) => data<UserCard>(apiClient.delete(`/api/social/follow/${u}`)),
   requests: () => data<{ items: (UserCard & { id: string; requested_at: string })[] }>(apiClient.get('/api/social/requests')),
   answer: (id: string, action: 'accept' | 'decline') => data<UserCard>(apiClient.post(`/api/social/requests/${id}/${action}`)),
-  followers: () => data<{ items: (UserCard & { close: boolean })[] }>(apiClient.get('/api/social/followers')),
+  followers: () => data<{ items: UserCard[] }>(apiClient.get('/api/social/followers')),
   following: () => data<{ items: (UserCard & { status: string })[] }>(apiClient.get('/api/social/following')),
-  setClose: (u: string, close: boolean) => data<UserCard & { close: boolean }>(apiClient.patch(`/api/social/followers/${u}`, { close })),
+  closeList: () => data<{ friends: UserCard[]; incoming: UserCard[]; outgoing: UserCard[] }>(apiClient.get('/api/social/close')),
+  requestClose: (u: string) => data<UserCard>(apiClient.post(`/api/social/close/${u}`)),
+  acceptClose: (u: string) => data<UserCard>(apiClient.post(`/api/social/close/${u}/accept`)),
+  endClose: (u: string) => data<UserCard>(apiClient.delete(`/api/social/close/${u}`)),
   removeFollower: (u: string) => apiClient.delete(`/api/social/followers/${u}`),
   profile: (u: string) => data<Profile>(apiClient.get(`/api/social/users/${u}`)),
   leaderboard: (scope: 'following' | 'everyone', period: 'week' | 'all') =>

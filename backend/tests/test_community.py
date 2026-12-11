@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 
 from app.db import SessionLocal
-from app.models import CheckIn, utcnow
+from app.models import CheckIn, XPEvent, utcnow
 from app.services import gamification as game
 
 
@@ -24,8 +24,9 @@ def connect(client, a, b, b_name, close=False, a_name=None):
     client.post(f"/api/social/follow/{b_name}", headers=a)
     req = client.get("/api/social/requests", headers=b).json()["items"][0]
     assert client.post(f"/api/social/requests/{req['id']}/accept", headers=b).status_code == 200
-    if close:
-        assert client.patch(f"/api/social/followers/{a_name}", headers=b, json={"close": True}).json()["close"]
+    if close:  # either side may ask; here the follower asks and the other accepts
+        client.post(f"/api/social/close/{b_name}", headers=a)
+        assert client.post(f"/api/social/close/{a_name}/accept", headers=b).json()["relationship"]["close"]
 
 
 def test_usernames_unique_valid_and_searchable(client):
@@ -62,8 +63,8 @@ def test_follow_request_accept_decline_unfollow(client):
     assert client.get("/api/social/me", headers=b).json()["counts"]["followers"] == 1
     client.delete("/api/social/follow/bala", headers=a)
     assert client.get("/api/social/me", headers=b).json()["counts"]["followers"] == 0
-    # only the person being followed can mark someone close, and only an accepted follower
-    assert client.patch("/api/social/followers/anu", headers=b, json={"close": True}).status_code == 409
+    # close friends need a connection first
+    assert client.post("/api/social/close/anu", headers=b).status_code == 409
 
 
 def test_privacy_matrix(client):
@@ -78,7 +79,7 @@ def test_privacy_matrix(client):
     client.patch("/api/social/me", headers=owner, json={"habit_audience": {"sleep": "close"}})
 
     p = client.get("/api/social/users/owner", headers=stranger).json()
-    assert p["level"] >= 1 and p["badges"] and p["streaks"]["checkin"]["current"] == 1  # public
+    assert p["level"] >= 1 and p["badges"] and p["streak"]["current"] == 1  # public
     assert p["habits"] is None and p["mood"] is None and "habits" in p["hidden"]
 
     p = client.get("/api/social/users/owner", headers=follower).json()
@@ -159,17 +160,21 @@ def test_daily_cap(client):
     assert client.get("/api/social/me", headers=a).json()["progress"]["xp_today"] == game.DAILY_CAP
 
 
-def test_streaks_and_badges(client):
+def test_single_day_streak_counts_any_healthy_action(client):
     a = user(client, "steady")
     uid = client.get("/api/auth/me", headers=a).json()["id"]
     db = SessionLocal()
-    for d in range(1, 7):
-        db.add(CheckIn(user_id=uid, emotions=["calm"], created_at=utcnow() - timedelta(days=d)))
+    today = utcnow().astimezone(__import__("zoneinfo").ZoneInfo("Asia/Kolkata")).date()
+    for d, src in zip(range(1, 7), ["habit_log", "wellness", "journal", "checkin", "session", "habit_goal"]):
+        db.add(XPEvent(user_id=uid, key=f"seed:{d}", source=src, amount=5, day=(today - timedelta(days=d)).isoformat()))
+    db.add(CheckIn(user_id=uid, emotions=["calm"], created_at=utcnow() - timedelta(days=3)))
     db.commit()
     db.close()
-    client.post("/api/checkins", headers=a, json={"emotions": ["calm"]})
+    assert client.get("/api/social/me", headers=a).json()["progress"]["streak"] == {"current": 6, "best": 6,
+                                                                                    "done_today": False}
+    client.post("/api/habits", headers=a, json={"kind": "water", "value": 250})  # any healthy action today
     prog = client.get("/api/social/me", headers=a).json()["progress"]
-    assert prog["streaks"]["checkin"] == {"current": 7, "best": 7, "done_today": True}
+    assert prog["streak"] == {"current": 7, "best": 7, "done_today": True}
     assert {"first_checkin", "streak_7"} <= {b["id"] for b in prog["badges"]}
     b = user(client, "pal")
     connect(client, b, a, "steady")
@@ -210,3 +215,32 @@ def test_friends_leaderboard_includes_followers(client):
     connect(client, b, a, "fr_a")  # b follows a; a never followed back
     names = [i["username"] for i in client.get("/api/social/leaderboard?scope=following", headers=a).json()["items"]]
     assert set(names) == {"fr_a", "fr_b"}
+
+
+def test_mutual_close_friends(client):
+    a, b, c = user(client, "init_a"), user(client, "recv_b"), user(client, "other_c")
+    client.post("/api/checkins", headers=a, json={"emotions": ["happy"]})
+    client.post("/api/checkins", headers=b, json={"emotions": ["sad"]})
+    assert client.post("/api/social/close/recv_b", headers=a).status_code == 409  # not connected yet
+    connect(client, a, b, "recv_b")  # a follows b (a initiated the connection)
+    r = client.post("/api/social/close/recv_b", headers=a).json()["relationship"]  # the initiator can ask
+    assert r["close_request"] == "sent" and not r["close"]
+    assert client.get("/api/social/me", headers=b).json()["counts"]["close_requests"] == 1
+    assert client.get("/api/social/close", headers=b).json()["incoming"][0]["username"] == "init_a"
+    assert client.get("/api/social/users/recv_b", headers=a).json()["mood"] is None  # not until accepted
+    assert client.post("/api/social/close/init_a/accept", headers=b).json()["relationship"]["close"]
+    # both directions now: each sees the other's limited mood
+    assert client.get("/api/social/users/recv_b", headers=a).json()["mood"]["days"][-1]["main_feeling"] == "sad"
+    assert client.get("/api/social/users/init_a", headers=b).json()["mood"]["days"][-1]["main_feeling"] == "happy"
+    assert client.get("/api/social/users/init_a", headers=c).json()["mood"] is None
+    assert client.get("/api/social/me", headers=a).json()["counts"]["close"] == 1
+    # either can end it
+    client.delete("/api/social/close/init_a", headers=b)
+    assert client.get("/api/social/users/recv_b", headers=a).json()["mood"] is None
+    # asking back when the other already asked accepts it
+    client.post("/api/social/close/init_a", headers=b)
+    assert client.post("/api/social/close/recv_b", headers=a).json()["relationship"]["close"]
+    # removing the only connection also ends the close friendship
+    client.delete("/api/social/follow/recv_b", headers=a)
+    assert client.get("/api/social/users/recv_b", headers=a).json()["relationship"]["close"] is False
+    assert client.get("/api/social/close", headers=a).json() == {"friends": [], "incoming": [], "outgoing": []}

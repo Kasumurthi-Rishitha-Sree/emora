@@ -519,18 +519,29 @@ def friends(page):
     p2.goto(f"{APP}/u/{USERNAME}")
     expect(p2.get_by_text("Follow and be accepted to see habit trends.")).to_be_visible(timeout=10000)
 
-    # Asha accepts and makes her a close connection
+    # Asha accepts the follow request
     page.goto(f"{APP}/community")
     expect(page.get_by_label(re.compile("1 follow requests"))).to_be_visible(timeout=10000)
-    page.get_by_role("button", name="Accept").click()
-    page.get_by_role("button", name="Make close").click()
-    expect(page.get_by_text(re.compile("is now a close connection"))).to_be_visible(timeout=10000)
-    shot(page, "15-community")
+    page.get_by_role("button", name="Accept", exact=True).click()
 
-    # the friend now sees Asha's habits and the limited mood view
+    # the friend (who started the connection) can ask to be close friends; Asha accepts
     p2.goto(f"{APP}/u/{USERNAME}")
     expect(p2.get_by_test_id("habit-chart-water")).to_be_visible(timeout=10000)
-    expect(p2.get_by_text(re.compile("Shared with close connections only"))).to_be_visible()
+    expect(p2.get_by_text("Only close friends can see a limited mood view.")).to_be_visible()
+    p2.get_by_role("button", name="Add close friend").click()
+    expect(p2.get_by_role("button", name="Close request sent")).to_be_visible(timeout=10000)
+    page.goto(f"{APP}/community")
+    expect(page.get_by_text("wants to be close friends")).to_be_visible(timeout=10000)
+    page.get_by_role("button", name="Accept close friend").first.click()
+    expect(page.get_by_text(re.compile("are now close friends"))).to_be_visible(timeout=10000)
+    shot(page, "15-community")
+
+    # now both see each other's limited mood view
+    page.goto(f"{APP}/u/{friend}")
+    expect(page.get_by_text(re.compile("Shared with close friends only"))).to_be_visible(timeout=10000)
+    p2.goto(f"{APP}/u/{USERNAME}")
+    expect(p2.get_by_text(re.compile("Shared with close friends only"))).to_be_visible(timeout=10000)
+    expect(p2.get_by_role("button", name="Close friends")).to_be_visible()
     expect(p2.get_by_text("I'm stressed about my exams")).to_have_count(0)  # no chat or journal text
     p2.screenshot(path=f"{SHOTS}/16-friend-profile.png", full_page=True)
     p2.goto(f"{APP}/community")

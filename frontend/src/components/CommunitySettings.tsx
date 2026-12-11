@@ -5,7 +5,7 @@ import { errorMessage } from '../api/client';
 import { GlassCard, Notice, SmallButton, inputCls } from './ui';
 import { HABIT_META } from './community';
 
-const AUDIENCE_LABEL: Record<Audience, string> = { followers: 'Followers', close: 'Close only', private: 'Only me' };
+const AUDIENCE_LABEL: Record<Audience, string> = { followers: 'Followers', close: 'Close friends', private: 'Only me' };
 
 /** Username, bio and who sees what in the community. */
 export const CommunitySettings = () => {
@@ -77,13 +77,13 @@ export const CommunitySettings = () => {
         </div>
         <label className="flex items-start gap-3 text-gray-200">
           <input type="checkbox" className="mt-1" checked={me.mood_for_close} onChange={(e) => void save({ mood_for_close: e.target.checked })} />
-          <span>Let <b>close connections</b> see a limited mood view: my main check-in feeling per day and whether it was mostly pleasant or difficult. Never my journal, chats, sessions, notes or intensity.</span>
+          <span>Let my <b>close friends</b> see a limited mood view: my main check-in feeling per day and whether it was mostly pleasant or difficult. Never my journal, chats, sessions, notes or intensity.</span>
         </label>
         <label className="flex items-start gap-3 text-gray-200">
           <input type="checkbox" className="mt-1" checked={me.leaderboard_opt_in} onChange={(e) => void save({ leaderboard_opt_in: e.target.checked })} />
           <span>Show me on the public "Everyone" leaderboard (friends who follow you always see your XP).</span>
         </label>
-        <p className="text-xs text-gray-500">Always public to signed-in users: your username, name, bio, level, XP, streaks and badges. Your email is never shown.</p>
+        <p className="text-xs text-gray-500">Always public to signed-in users: your username, name, bio, level, XP, day streak and badges. Your email is never shown.</p>
         {msg && <Notice tone={msg.tone === 'ok' ? 'ok' : 'bad'}>{msg.text}</Notice>}
       </div>
     </GlassCard>

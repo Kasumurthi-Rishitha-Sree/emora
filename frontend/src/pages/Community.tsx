@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Heart, Search, Trophy, UserPlus, Users } from 'lucide-react';
+import { Search, Trophy, UserPlus, Users } from 'lucide-react';
 import { socialApi, type LeaderRow, type MyCommunity, type UserCard } from '../api/community';
 import { errorMessage } from '../api/client';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { GlassCard, Notice, PageShell, Pill, SmallButton, inputCls } from '../components/ui';
-import { BadgeGrid, LevelRing, StreakChips, XpBar } from '../components/community';
+import { BadgeGrid, CloseButton, LevelRing, StreakChip, XpBar } from '../components/community';
 
 const FollowButton = ({ u, onChange }: { u: UserCard; onChange: (c: UserCard) => void }) => {
   const st = u.relationship.you_follow;
@@ -27,7 +27,8 @@ export const Community = () => {
   const [q, setQ] = useState('');
   const [results, setResults] = useState<UserCard[] | null>(null);
   const [requests, setRequests] = useState<(UserCard & { id: string })[]>([]);
-  const [followers, setFollowers] = useState<(UserCard & { close: boolean })[]>([]);
+  const [followers, setFollowers] = useState<UserCard[]>([]);
+  const [closeIncoming, setCloseIncoming] = useState<UserCard[]>([]);
   const [following, setFollowing] = useState<(UserCard & { status: string })[]>([]);
   const [scope, setScope] = useState<'following' | 'everyone'>('following');
   const [period, setPeriod] = useState<'week' | 'all'>('week');
@@ -38,7 +39,12 @@ export const Community = () => {
     socialApi.requests().then((r) => setRequests(r.items)).catch(() => undefined);
     socialApi.followers().then((r) => setFollowers(r.items)).catch(() => undefined);
     socialApi.following().then((r) => setFollowing(r.items)).catch(() => undefined);
+    socialApi.closeList().then((r) => setCloseIncoming(r.incoming)).catch(() => undefined);
   }, []);
+  const changed = (msg: string) => {
+    setNotice(msg);
+    loadPeople();
+  };
   useEffect(loadPeople, [loadPeople]);
 
   useEffect(() => {
@@ -64,16 +70,6 @@ export const Community = () => {
     }
   };
 
-  const toggleClose = async (u: UserCard & { close: boolean }) => {
-    try {
-      await socialApi.setClose(u.username, !u.close);
-      setNotice(!u.close ? `@${u.username} is now a close connection and can see your limited mood view.` : `@${u.username} is no longer a close connection.`);
-      loadPeople();
-    } catch (e) {
-      setNotice(errorMessage(e));
-    }
-  };
-
   if (error) return <PageShell title="Community"><ErrorDisplay message={error} onRetry={loadPeople} /></PageShell>;
   if (!me) return <PageShell title="Community"><LoadingSpinner /></PageShell>;
   const p = me.progress;
@@ -93,12 +89,12 @@ export const Community = () => {
               <div className="flex-1 min-w-[200px]">
                 <div className="text-lg font-semibold text-white">{me.display_name} <span className="text-gray-400 text-sm">@{me.username}</span></div>
                 <div className="text-sm text-gray-400 mb-2">
-                  {p.xp_today} XP today (max {p.daily_cap}) · {p.xp_week} XP this week · {me.counts.followers} followers · {me.counts.following} following
+                  {p.xp_today} XP today (max {p.daily_cap}) · {p.xp_week} XP this week · {me.counts.followers} follower{me.counts.followers === 1 ? '' : 's'} · {me.counts.following} following
                 </div>
                 <XpBar p={p} />
               </div>
             </div>
-            <StreakChips streaks={p.streaks} />
+            <StreakChip streak={p.streak} />
           </GlassCard>
 
           <GlassCard title="Find people" icon={<Search size={20} />}>
@@ -157,9 +153,21 @@ export const Community = () => {
         </div>
 
         <div className="space-y-6">
-          <GlassCard title={`Requests${requests.length ? ` (${requests.length})` : ''}`} icon={<UserPlus size={20} />}>
-            {requests.length === 0 ? (
-              <p className="text-sm text-gray-400">No follow requests.</p>
+          <GlassCard title={`Requests${requests.length + closeIncoming.length ? ` (${requests.length + closeIncoming.length})` : ''}`} icon={<UserPlus size={20} />}>
+            {closeIncoming.length > 0 && (
+              <ul className="space-y-2 mb-3">
+                {closeIncoming.map((r) => (
+                  <li key={r.username} className="rounded-lg border border-pink-400/40 bg-pink-500/5 p-2">
+                    <div className="text-sm text-white mb-1">
+                      <Link to={`/u/${r.username}`}>{r.display_name} <span className="text-gray-400">@{r.username}</span></Link> wants to be close friends
+                    </div>
+                    <CloseButton u={r} onDone={changed} />
+                  </li>
+                ))}
+              </ul>
+            )}
+            {requests.length === 0 && closeIncoming.length === 0 ? (
+              <p className="text-sm text-gray-400">No requests.</p>
             ) : (
               <ul className="space-y-2">
                 {requests.map((r) => (
@@ -186,16 +194,13 @@ export const Community = () => {
                     <Link to={`/u/${f.username}`} className="text-gray-200 truncate">
                       {f.display_name} <span className="text-gray-500">@{f.username}</span>
                     </Link>
-                    <button onClick={() => void toggleClose(f)} aria-pressed={f.close} title="Close connections see a limited view of your mood"
-                      className={`shrink-0 inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full border ${f.close ? 'border-pink-400/60 text-pink-200 bg-pink-500/10' : 'border-slate-600 text-gray-400'}`}>
-                      <Heart size={12} /> {f.close ? 'Close' : 'Make close'}
-                    </button>
+                    <CloseButton u={f} onDone={changed} />
                   </li>
                 ))}
               </ul>
             )}
             <p className="text-[11px] text-gray-500 mt-2">
-              Close connections also see your main check-in feeling per day (never your journal, chats, sessions or anything detailed). You can turn that off in Settings.
+              Close friends is mutual: either of you can ask, the other accepts, and then you both see each other's main check-in feeling per day (never journals, chats, sessions or anything detailed). Either of you can end it any time.
             </p>
           </GlassCard>
 
@@ -208,8 +213,7 @@ export const Community = () => {
                   <li key={f.username} className="flex items-center justify-between gap-2 text-sm">
                     <Link to={`/u/${f.username}`} className="text-gray-200 truncate">{f.display_name} <span className="text-gray-500">@{f.username}</span></Link>
                     <span className="flex items-center gap-1">
-                      {f.relationship.you_are_close && <Pill tone="ok">close</Pill>}
-                      <Pill tone={f.status === 'accepted' ? 'info' : 'muted'}>{f.status === 'accepted' ? 'following' : 'requested'}</Pill>
+                      {f.status === 'accepted' ? <CloseButton u={f} onDone={changed} /> : <Pill tone="muted">requested</Pill>}
                     </span>
                   </li>
                 ))}

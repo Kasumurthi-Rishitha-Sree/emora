@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.timeutil import as_utc, safe_zone
 from app.models import (
-    AssessmentSession, CheckIn, Follow, HabitLog, InterventionInteraction, JournalEntry, User, UserBadge, XPEvent,
+    AssessmentSession, CheckIn, Follow, InterventionInteraction, JournalEntry, User, UserBadge, XPEvent,
     utcnow,
 )
 from app.services import habits as habit_svc
@@ -90,7 +90,7 @@ def award_event(db: Session, user: User, source: str, ref: str, when=None) -> in
         key = f"{source}:{day}" if per_day == 1 else f"{source}:{ref}"
         gained = _award(db, user, key, source, amount, day)
         if source == "checkin" and gained:
-            streak = streaks(db, user)["checkin"]["current"]
+            streak = streaks(db, user)["current"]
             gained += _award(db, user, f"streak:{day}", "streak", min(2 * streak, 20), day)
         evaluate_badges(db, user)
         return gained
@@ -140,29 +140,21 @@ def _run(days: set[date], today: date) -> tuple[int, int]:
 
 
 def streaks(db: Session, user: User) -> dict:
+    """One day streak: a day counts when you did anything healthy in EMORA (check-in, journal, exercise,
+    habit log or live session), i.e. any day with XP. Current runs back from today, or from yesterday
+    while today is still open."""
     today = _today(user)
-    since = utcnow() - timedelta(days=400)
-    zone = safe_zone(user.timezone)
-    checkin_days = {as_utc(c).astimezone(zone).date() for c in db.scalars(
-        select(CheckIn.created_at).where(CheckIn.user_id == user.id, CheckIn.created_at >= since))}
-    habit_days = {date.fromisoformat(d) for d in db.scalars(
-        select(HabitLog.day).where(HabitLog.user_id == user.id).distinct())}
-    wellness_days = {as_utc(c).astimezone(zone).date() for c in db.scalars(
-        select(InterventionInteraction.created_at).where(
-            InterventionInteraction.user_id == user.id, InterventionInteraction.action == "completed",
-            InterventionInteraction.created_at >= since))}
-    out = {}
-    for name, days in (("checkin", checkin_days), ("habits", habit_days), ("wellness", wellness_days)):
-        cur, best = _run(days, today)
-        out[name] = {"current": cur, "best": best, "done_today": today in days}
-    return out
+    days = {date.fromisoformat(d) for d in db.scalars(
+        select(XPEvent.day).where(XPEvent.user_id == user.id).distinct())}
+    cur, best = _run(days, today)
+    return {"current": cur, "best": best, "done_today": today in days}
 
 
 # ------------------------------------------------------------------ badges
 BADGES = {
     "first_checkin": {"title": "First step", "description": "Your first check-in", "icon": "sprout"},
-    "streak_7": {"title": "One week strong", "description": "Checked in 7 days in a row", "icon": "flame"},
-    "streak_30": {"title": "Habit of a month", "description": "Checked in 30 days in a row", "icon": "crown"},
+    "streak_7": {"title": "One week strong", "description": "A 7-day streak", "icon": "flame"},
+    "streak_30": {"title": "Habit of a month", "description": "A 30-day streak", "icon": "crown"},
     "hydrated_7": {"title": "Hydration hero", "description": "Reached your water goal on 7 days", "icon": "droplet"},
     "sleep_7": {"title": "Well rested", "description": "7 nights of 7-9 hours sleep", "icon": "moon"},
     "active_10": {"title": "On the move", "description": "Reached your exercise goal on 10 days", "icon": "activity"},
@@ -196,7 +188,7 @@ def evaluate_badges(db: Session, user: User) -> list[str]:
     def best_checkin() -> int:
         nonlocal st
         st = st or streaks(db, user)
-        return st["checkin"]["best"]
+        return st["best"]
 
     count = lambda model, *conds: int(db.scalar(select(func.count(model.id)).where(*conds)) or 0)  # noqa: E731
     check("first_checkin", lambda: count(CheckIn, CheckIn.user_id == user.id) >= 1)
@@ -235,5 +227,5 @@ def summary(db: Session, user: User) -> dict:
     xp = total_xp(db, user.id)
     return {**level_for(xp), "xp_week": total_xp(db, user.id, week_start),
             "xp_today": total_xp(db, user.id, today.isoformat()), "daily_cap": DAILY_CAP,
-            "streaks": streaks(db, user), "badges": badges_out(db, user.id),
+            "streak": streaks(db, user), "badges": badges_out(db, user.id),
             "all_badges": [{"id": k, **v} for k, v in BADGES.items()]}

@@ -26,7 +26,7 @@ export const Navbar = () => {
   const [requests, setRequests] = useState(0);
   useEffect(() => {
     if (!isAuthenticated) return;
-    const refresh = () => socialApi.me().then((m) => setRequests(m.counts.requests)).catch(() => undefined);
+    const refresh = () => socialApi.me().then((m) => setRequests(m.counts.requests + m.counts.close_requests)).catch(() => undefined);
     refresh();
     window.addEventListener('emora:social-changed', refresh);
     return () => window.removeEventListener('emora:social-changed', refresh);

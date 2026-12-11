@@ -12,6 +12,7 @@ from app.models import (
     AssessmentSession,
     AuditLog,
     CheckIn,
+    CloseFriendship,
     Conversation,
     EmergencyEvent,
     Follow,
@@ -129,8 +130,11 @@ def export_my_data(user: User = Depends(get_current_user), db: Session = Depends
             "mood_for_close": user.mood_for_close, "leaderboard_opt_in": user.leaderboard_opt_in,
             "following": [{"user_id": f.followee_id, "status": f.status} for f in db.scalars(
                 select(Follow).where(Follow.follower_id == user.id))],
-            "followers": [{"user_id": f.follower_id, "status": f.status, "close": f.close} for f in db.scalars(
+            "followers": [{"user_id": f.follower_id, "status": f.status} for f in db.scalars(
                 select(Follow).where(Follow.followee_id == user.id))],
+            "close_friends": [{"user_id": c.user_b if c.user_a == user.id else c.user_a, "status": c.status}
+                              for c in db.scalars(select(CloseFriendship).where(
+                                  (CloseFriendship.user_a == user.id) | (CloseFriendship.user_b == user.id)))],
         },
         "habits": [{"kind": h.kind, "value": h.value, "label": h.label, "day": h.day, "created_at": iso(h.created_at)}
                    for h in rows(HabitLog, HabitLog.created_at)],
@@ -152,6 +156,7 @@ def delete_account(body: DeleteAccountIn, user: User = Depends(get_current_user)
                   InterventionInteraction, EmergencyEvent, TrustedContact):
         for obj in db.scalars(select(model).where(model.user_id == uid)):
             db.delete(obj)
+    db.execute(delete(CloseFriendship).where((CloseFriendship.user_a == uid) | (CloseFriendship.user_b == uid)))
     for model in (HabitLog, XPEvent, UserBadge, WellbeingAlert):
         db.execute(delete(model).where(model.user_id == uid))
     db.execute(delete(Follow).where((Follow.follower_id == uid) | (Follow.followee_id == uid)))
