@@ -124,7 +124,7 @@ export const Login = () => {
           <motion.button
             type="submit"
             disabled={submitting}
-            className="w-full py-3 rounded-xl font-semibold text-onaccent bg-gradient-to-r from-cyan-500 to-pink-500 shadow-soft hover:shadow-lift transition-shadow duration-300 disabled:opacity-60"
+            className="w-full py-3 rounded-xl font-semibold text-onaccent bg-cyan-500 hover:bg-cyan-600 shadow-soft hover:shadow-lift transition-shadow duration-300 disabled:opacity-60"
             whileHover={{ y: -1 }}
             whileTap={{ scale: 0.98 }}
           >

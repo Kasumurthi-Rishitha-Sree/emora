@@ -12,9 +12,9 @@
   --glass-border: rgba(120, 112, 170, 0.16);
   --shadow-soft: 0 1px 2px rgba(40, 32, 90, 0.04), 0 8px 24px rgba(40, 32, 90, 0.06);
   --shadow-lift: 0 2px 4px rgba(40, 32, 90, 0.05), 0 16px 40px rgba(40, 32, 90, 0.10);
-  --blob-1: rgba(167, 152, 255, 0.40);
-  --blob-2: rgba(255, 186, 160, 0.38);
-  --blob-3: rgba(140, 222, 200, 0.34);
+  --blob-1: rgba(167, 152, 255, 0.22);
+  --blob-2: rgba(200, 196, 230, 0.18);
+  --blob-3: rgba(180, 176, 220, 0.14);
   color-scheme: light;
 }
 .dark {
@@ -24,9 +24,9 @@
   --glass-border: rgba(190, 184, 255, 0.10);
   --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.25), 0 10px 30px rgba(0, 0, 0, 0.25);
   --shadow-lift: 0 2px 6px rgba(0, 0, 0, 0.3), 0 18px 44px rgba(0, 0, 0, 0.35);
-  --blob-1: rgba(120, 104, 255, 0.30);
-  --blob-2: rgba(236, 110, 170, 0.18);
-  --blob-3: rgba(64, 196, 170, 0.18);
+  --blob-1: rgba(120, 104, 255, 0.16);
+  --blob-2: rgba(110, 104, 170, 0.10);
+  --blob-3: rgba(90, 86, 150, 0.10);
   color-scheme: dark;
 }
 

@@ -45,7 +45,7 @@ const MODES: { mode: ThemeMode; label: string; icon: LucideIcon }[] = [
 
 const Logo = () => (
   <span className="flex items-center gap-2.5">
-    <span className="h-9 w-9 rounded-xl bg-gradient-to-br from-cyan-500 to-pink-500 text-onaccent flex items-center justify-center shadow-soft">
+    <span className="h-9 w-9 rounded-xl bg-cyan-500 text-onaccent flex items-center justify-center shadow-soft">
       <Brain size={19} />
     </span>
     <span className="text-lg font-bold tracking-tight text-gray-100">EMORA</span>
@@ -159,7 +159,7 @@ export const Navbar = () => {
       </NavLink>
       <div className="my-2"><ThemeSwitch /></div>
       <div className="flex items-center gap-3 px-2 py-2">
-        <span className="h-8 w-8 rounded-full bg-gradient-to-br from-cyan-500 to-emerald-500 text-onaccent text-sm font-semibold flex items-center justify-center">
+        <span className="h-8 w-8 rounded-full bg-cyan-500 text-onaccent text-sm font-semibold flex items-center justify-center">
           {(user?.display_name?.trim()[0] || '?').toUpperCase()}
         </span>
         <span className="flex-1 min-w-0 truncate text-sm text-gray-200">{user?.display_name}</span>

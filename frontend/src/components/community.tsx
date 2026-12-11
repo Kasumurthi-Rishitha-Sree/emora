@@ -8,11 +8,11 @@ import { socialApi, type Badge, type HabitKind, type HabitSeries, type Profile, 
 import { emotionColor } from '../utils/theme';
 
 export const HABIT_META: Record<HabitKind, { label: string; unit: string; color: string; icon: typeof Droplet }> = {
-  water: { label: 'Water', unit: 'ml', color: '#38bdf8', icon: Droplet },
-  sleep: { label: 'Sleep', unit: 'h', color: '#a78bfa', icon: Moon },
-  exercise: { label: 'Exercise', unit: 'min', color: '#34d399', icon: Activity },
-  caffeine: { label: 'Caffeine', unit: 'mg', color: '#f59e0b', icon: Coffee },
-  steps: { label: 'Steps', unit: '', color: '#f472b6', icon: Footprints },
+  water: { label: 'Water', unit: 'ml', color: '#7c74e8', icon: Droplet },
+  sleep: { label: 'Sleep', unit: 'h', color: '#7c74e8', icon: Moon },
+  exercise: { label: 'Exercise', unit: 'min', color: '#7c74e8', icon: Activity },
+  caffeine: { label: 'Caffeine', unit: 'mg', color: '#7c74e8', icon: Coffee },
+  steps: { label: 'Steps', unit: '', color: '#7c74e8', icon: Footprints },
 };
 
 const BADGE_ICONS: Record<string, typeof Star> = {
@@ -51,7 +51,7 @@ export const XpBar = ({ p }: { p: Pick<Progress, 'xp' | 'level_start' | 'next_le
 
 export const StreakChip = ({ streak }: { streak: Streak }) => (
   <div className="inline-flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-800/40 px-4 py-2" title="Any day you check in, journal, do an exercise, log a habit or save a live session keeps it going">
-    <Flame size={22} style={{ color: streak.current ? '#fb923c' : '#64748b' }} />
+    <Flame size={22} style={{ color: streak.current ? 'rgb(var(--c-a-400))' : '#8e8ba6' }} />
     <div>
       <div className="text-lg font-bold text-white leading-tight">{streak.current} day{streak.current === 1 ? '' : 's'}</div>
       <div className="text-[11px] text-gray-400">streak · best {streak.best}{streak.current > 0 && !streak.done_today ? ' · do something today to keep it' : ''}</div>
@@ -59,7 +59,7 @@ export const StreakChip = ({ streak }: { streak: Streak }) => (
   </div>
 );
 
-const AVATAR_COLORS = ['#0891b2', '#7c3aed', '#db2777', '#059669', '#d97706', '#2563eb', '#dc2626', '#0d9488'];
+const AVATAR_COLORS = ['#6f66e0', '#5a52c4', '#857cf0', '#4d45b0'];
 
 /** Round avatar with the first letter of the name. */
 export const Avatar = ({ name, username, size = 36 }: { name: string; username: string; size?: number }) => {
@@ -121,8 +121,8 @@ export const BadgeGrid = ({ earned, all }: { earned: Badge[]; all?: Badge[] }) =
         const Icon = BADGE_ICONS[b.icon] || Star;
         const got = have.has(b.id);
         return (
-          <div key={b.id} title={b.description} className={`rounded-xl border p-2 text-center ${got ? 'border-amber-400/50 bg-amber-500/10' : 'border-slate-800 bg-slate-900/40 opacity-50'}`}>
-            <div className="flex justify-center mb-1">{got ? <Icon size={20} className="text-amber-300" /> : <Lock size={18} className="text-gray-500" />}</div>
+          <div key={b.id} title={b.description} className={`rounded-xl border p-2 text-center ${got ? 'border-cyan-400/40 bg-cyan-500/10' : 'border-slate-800 bg-slate-900/40 opacity-50'}`}>
+            <div className="flex justify-center mb-1">{got ? <Icon size={20} className="text-cyan-300" /> : <Lock size={18} className="text-gray-500" />}</div>
             <div className="text-[11px] font-semibold text-gray-200 leading-tight">{b.title}</div>
             <div className="text-[10px] text-gray-500 leading-tight mt-0.5">{b.description}</div>
           </div>

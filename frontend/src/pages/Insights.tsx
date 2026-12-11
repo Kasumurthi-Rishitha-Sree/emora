@@ -10,6 +10,9 @@ import { GlassCard, Notice, PageShell, Pill, SmallButton, SourceBadge, Unavailab
 import { VALENCE_COLORS, emotionColor, fmtDate } from '../utils/theme';
 
 const RANGES = [7, 30, 90, 365];
+// one quiet hue in several shades, told apart by dash pattern as well as tone
+const SERIES = ['#6f66e0', '#9a93ee', '#4d45b0', '#b9b5d6', '#7f7b99'];
+const DASHES = ['', '6 4', '2 3', '10 4 2 4', '4 2'];
 const SOURCE_LABEL: Record<string, string> = { 'check-in': 'Check-in', journal: 'Journal', 'live session': 'Live session' };
 const fmtDay = (iso: string, long = false) => {
   const d = new Date(`${iso}T00:00:00`);
@@ -156,7 +159,7 @@ export const Insights = () => {
                       <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickFormatter={(d) => d.slice(5)} />
                       <YAxis domain={[1, 5]} stroke="#64748b" fontSize={11} />
                       <Tooltip contentStyle={tooltipStyle} />
-                      <Line type="monotone" dataKey="avg_checkin_intensity" name="avg check-in intensity" stroke="#22d3ee" dot />
+                      <Line type="monotone" dataKey="avg_checkin_intensity" name="avg check-in intensity" stroke="#6f66e0" dot />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
@@ -174,8 +177,8 @@ export const Insights = () => {
                     <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
                     <Tooltip contentStyle={tooltipStyle} labelFormatter={(d) => fmtDay(String(d), true)} />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
-                    {data.emotion_lines.keys.map((k) => (
-                      <Line key={k} type="monotone" dataKey={k} stroke={emotionColor(k)} strokeWidth={2} dot={{ r: 3 }} connectNulls />
+                    {data.emotion_lines.keys.map((k, i) => (
+                      <Line key={k} type="monotone" dataKey={k} stroke={SERIES[i % SERIES.length]} strokeDasharray={DASHES[i % DASHES.length]} strokeWidth={2} dot={{ r: 3 }} connectNulls />
                     ))}
                   </LineChart>
                 </ResponsiveContainer>
@@ -189,7 +192,7 @@ export const Insights = () => {
                       <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickFormatter={(d) => fmtDay(d)} />
                       <YAxis domain={[0, 100]} stroke="#64748b" fontSize={11} />
                       <Tooltip contentStyle={tooltipStyle} labelFormatter={(d) => fmtDay(String(d), true)} />
-                      <Line type="monotone" dataKey="avg_strain" name="strain estimate" stroke="#f87171" strokeWidth={2} dot />
+                      <Line type="monotone" dataKey="avg_strain" name="strain estimate" stroke="#6f66e0" strokeWidth={2} dot />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
