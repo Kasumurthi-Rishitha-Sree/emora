@@ -38,8 +38,12 @@ def create_checkin(body: CheckInIn, user: User = Depends(get_current_user), db: 
     c = CheckIn(user_id=user.id, emotions=emotions, intensity=body.intensity,
                 note=(body.note or "").strip() or None)
     db.add(c)
+    db.flush()
+    from app.services import gamification
+
+    xp = gamification.award_event(db, user, "checkin", c.id)
     db.commit()
-    return checkin_out(c)
+    return {**checkin_out(c), "xp_gained": xp}
 
 
 @router.get("")

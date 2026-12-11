@@ -8,6 +8,7 @@ import { errorMessage } from '../api/client';
 
 export const Login = () => {
   const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -26,12 +27,13 @@ export const Login = () => {
     e.preventDefault();
     setError(null);
     if (isSignup && !displayName.trim()) return setError('Please tell us what to call you');
+    if (isSignup && !/^[a-z0-9_.]{3,20}$/.test(username)) return setError('Username: 3-20 letters, numbers, _ or .');
     if (!email.trim()) return setError('Email is required');
     if (!password) return setError('Password is required');
     if (isSignup && password.length < 8) return setError('Password must be at least 8 characters');
     setSubmitting(true);
     try {
-      if (isSignup) await signup(displayName.trim(), email.trim(), password);
+      if (isSignup) await signup(displayName.trim(), email.trim(), password, username);
       else await login(email.trim(), password);
       navigate('/dashboard');
     } catch (err) {
@@ -106,6 +108,8 @@ export const Login = () => {
             </div>
           )}
           {isSignup && field('Your name', displayName, setDisplayName, 'text', 'What should EMORA call you?', 'name')}
+          {isSignup &&
+            field('Username', username, (v) => setUsername(v.toLowerCase().replace(/[^a-z0-9_.]/g, '')), 'text', 'e.g. shivam_u (others find you by this)', 'username')}
           {field('Email', email, setEmail, 'email', 'you@example.com', 'email')}
 
           <div>

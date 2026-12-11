@@ -11,6 +11,7 @@ from app.core.security import sha256_hex
 from app.core.timeutil import iso
 from app.db import get_db
 from app.deps import get_current_user
+from app.services import gamification
 from app.models import EmotionCorrection, JournalAnalysis, JournalEntry, User, utcnow
 from app.services.emotion_analysis import EMOTION_VOCABULARY, PROMPT_VERSION, analyze_entry, normalize_emotion
 from app.services.gemini import GeminiError, GeminiService, gemini_http_error, get_gemini_service
@@ -120,6 +121,9 @@ def create_entry(body: EntryCreate, user: User = Depends(get_current_user), db: 
         raise APIError(422, "empty_entry", "Write something before saving the entry.")
     e = JournalEntry(user_id=user.id, title=body.title.strip(), content=body.content, status=body.status)
     db.add(e)
+    db.flush()
+    if e.status == "saved":
+        gamification.award_event(db, user, "journal", e.id)
     db.commit()
     return _entry_out(e, gemini.model)
 
@@ -159,6 +163,8 @@ def update_entry(entry_id: str, body: EntryUpdate, user: User = Depends(get_curr
         e.title, e.content, e.status = body.title.strip(), body.content, body.status
         e.version += 1
         e.updated_at = utcnow()
+        if e.status == "saved":
+            gamification.award_event(db, user, "journal", e.id)  # once per entry
         db.commit()
     return _entry_out(e, gemini.model)
 

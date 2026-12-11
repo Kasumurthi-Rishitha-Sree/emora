@@ -18,6 +18,7 @@ export const CheckInWidget = ({ onSaved }: { onSaved?: (c: CheckIn) => void }) =
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [xp, setXp] = useState(0);
 
   const toggle = (e: string) => {
     setSaved(false);
@@ -31,6 +32,7 @@ export const CheckInWidget = ({ onSaved }: { onSaved?: (c: CheckIn) => void }) =
     try {
       const c = await checkinsApi.create({ emotions: selected, intensity, note: note.trim() || undefined });
       setSaved(true);
+      setXp((c as CheckIn & { xp_gained?: number }).xp_gained || 0);
       setSelected([]);
       setIntensity(null);
       setNote('');
@@ -73,7 +75,7 @@ export const CheckInWidget = ({ onSaved }: { onSaved?: (c: CheckIn) => void }) =
         <SmallButton tone="accent" onClick={submit} disabled={saving || !selected.length}>
           <Check size={16} /> {saving ? 'Saving…' : 'Save check-in'}
         </SmallButton>
-        {saved && <span className="text-sm text-emerald-300">Check-in saved.</span>}
+        {saved && <span className="text-sm text-emerald-300">Check-in saved.{xp > 0 ? ` +${xp} XP` : ''}</span>}
       </div>
     </div>
   );

@@ -1,0 +1,359 @@
+"""Community: usernames, search, follow requests, close connections, profiles and leaderboards.
+
+Who sees what
+  - Anyone signed in: username, name, bio, level and XP, streaks, badges, leaderboard position.
+  - Accepted followers: habit trends (water, sleep, exercise, caffeine, steps), each habit only if the owner
+    shares it with "followers" (or "close" and the viewer is close).
+  - Close connections (followers the owner marked as close): a LIMITED mood view, if the owner allows it:
+    the main check-in feeling per day and whether the day was mostly pleasant or difficult.
+  - Never shared with anyone: journal text, chats, live-session results, strain estimates, crisis or SOS data,
+    check-in intensity or notes, email address.
+"""
+
+import re
+from collections import Counter
+from datetime import timedelta
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app.core.errors import APIError, not_found
+from app.core.ratelimit import limiter
+from app.core.timeutil import as_utc, safe_zone
+from app.db import get_db
+from app.deps import get_current_user
+from app.models import CheckIn, Follow, User, XPEvent, utcnow
+from app.services import gamification as game
+from app.services import habits as habit_svc
+from app.services.audit import audit
+from app.services.insights import valence
+
+router = APIRouter(prefix="/api/social", tags=["social"])
+
+USERNAME_RE = re.compile(r"^[a-z0-9_.]{3,20}$")
+RESERVED = {"admin", "emora", "support", "me", "root", "system", "help", "sos", "api"}
+Audience = Literal["followers", "close", "private"]
+
+
+def validate_username(v: str) -> str:
+    v = v.strip().lower().lstrip("@")
+    if not USERNAME_RE.match(v) or v in RESERVED or v.startswith(".") or v.endswith("."):
+        raise ValueError("Use 3-20 letters, numbers, _ or . (not starting or ending with a dot).")
+    return v
+
+
+def username_taken(db: Session, name: str, except_id: str | None = None) -> bool:
+    q = select(User.id).where(User.username == name)
+    if except_id:
+        q = q.where(User.id != except_id)
+    return db.scalar(q) is not None
+
+
+def suggest_username(db: Session, base: str) -> str:
+    base = re.sub(r"[^a-z0-9_]", "", base.lower())[:14] or "member"
+    if len(base) < 3:
+        base = f"{base}_1"
+    name, n = base, 1
+    while username_taken(db, name) or name in RESERVED:
+        n += 1
+        name = f"{base}{n}"
+    return name
+
+
+# ------------------------------------------------------------------ helpers
+def _follow(db: Session, follower_id: str, followee_id: str) -> Follow | None:
+    return db.scalar(select(Follow).where(Follow.follower_id == follower_id, Follow.followee_id == followee_id))
+
+
+def _by_username(db: Session, username: str) -> User:
+    u = db.scalar(select(User).where(User.username == username.strip().lower().lstrip("@")))
+    if not u:
+        raise not_found("User")
+    return u
+
+
+def relationship(db: Session, viewer: User, other: User) -> dict:
+    if viewer.id == other.id:
+        return {"self": True, "you_follow": "accepted", "follows_you": True, "you_are_close": True,
+                "they_are_close": False}
+    out_f = _follow(db, viewer.id, other.id)
+    in_f = _follow(db, other.id, viewer.id)
+    return {"self": False, "you_follow": out_f.status if out_f else "none",
+            "follows_you": bool(in_f and in_f.status == "accepted"),
+            "you_are_close": bool(out_f and out_f.status == "accepted" and out_f.close),  # they marked you close
+            "they_are_close": bool(in_f and in_f.status == "accepted" and in_f.close),  # you marked them close
+            "request_from_them": bool(in_f and in_f.status == "pending")}
+
+
+def card(db: Session, viewer: User, u: User) -> dict:
+    lv = game.level_for(game.total_xp(db, u.id))
+    return {"username": u.username, "display_name": u.display_name, "bio": u.bio, "level": lv["level"],
+            "xp": lv["xp"], "relationship": relationship(db, viewer, u)}
+
+
+def _week_start(user: User) -> str:
+    return (utcnow().astimezone(safe_zone(user.timezone)).date() - timedelta(days=6)).isoformat()
+
+
+def limited_mood(db: Session, owner: User, days: int = 14) -> dict:
+    zone = safe_zone(owner.timezone)
+    since = utcnow() - timedelta(days=days)
+    rows = db.scalars(select(CheckIn).where(CheckIn.user_id == owner.id, CheckIn.created_at >= since)
+                      .order_by(CheckIn.created_at)).all()
+    by_day: dict[str, Counter] = {}
+    for c in rows:
+        d = as_utc(c.created_at).astimezone(zone).date().isoformat()
+        by_day.setdefault(d, Counter()).update(c.emotions)
+    out = []
+    for d, cnt in sorted(by_day.items()):
+        vals = Counter(valence(e) for e in cnt.elements())
+        p, u = vals.get("pleasant", 0), vals.get("unpleasant", 0)
+        tone = "mostly pleasant" if p > u else "mostly difficult" if u > p else "mixed"
+        out.append({"date": d, "main_feeling": cnt.most_common(1)[0][0], "tone": tone})
+    latest = rows[-1] if rows else None
+    return {"days": out,
+            "latest": ({"feelings": latest.emotions[:3],
+                        "date": as_utc(latest.created_at).astimezone(zone).date().isoformat()} if latest else None),
+            "note": "Shared with close connections only: main check-in feeling per day. Journal, chats, sessions "
+                    "and anything more detailed are never shared."}
+
+
+# ------------------------------------------------------------------ me / settings
+class ProfileIn(BaseModel):
+    username: str | None = None
+    bio: str | None = Field(None, max_length=160)
+    habit_audience: dict[str, Audience] | None = None
+    mood_for_close: bool | None = None
+    leaderboard_opt_in: bool | None = None
+
+    @field_validator("username")
+    @classmethod
+    def _u(cls, v):
+        return validate_username(v) if v is not None else v
+
+    @field_validator("habit_audience")
+    @classmethod
+    def _a(cls, v):
+        if v and not set(v) <= set(habit_svc.KINDS):
+            raise ValueError("Unknown habit")
+        return v
+
+
+def _me_out(db: Session, user: User) -> dict:
+    counts = {
+        "followers": db.scalar(select(func.count(Follow.id)).where(Follow.followee_id == user.id,
+                                                                    Follow.status == "accepted")) or 0,
+        "following": db.scalar(select(func.count(Follow.id)).where(Follow.follower_id == user.id,
+                                                                    Follow.status == "accepted")) or 0,
+        "requests": db.scalar(select(func.count(Follow.id)).where(Follow.followee_id == user.id,
+                                                                   Follow.status == "pending")) or 0,
+        "close": db.scalar(select(func.count(Follow.id)).where(Follow.followee_id == user.id,
+                                                                Follow.status == "accepted", Follow.close.is_(True))) or 0,
+    }
+    return {"username": user.username, "display_name": user.display_name, "bio": user.bio,
+            "habit_audience": habit_svc.audience(user), "mood_for_close": user.mood_for_close,
+            "leaderboard_opt_in": user.leaderboard_opt_in, "counts": counts, "progress": game.summary(db, user)}
+
+
+@router.get("/me")
+def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not user.username:  # accounts created before usernames existed
+        user.username = suggest_username(db, user.email.split("@")[0])
+        db.commit()
+    return _me_out(db, user)
+
+
+@router.patch("/me")
+def update_me(body: ProfileIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    data = body.model_dump(exclude_unset=True)
+    if data.get("username"):
+        if username_taken(db, data["username"], user.id):
+            raise APIError(409, "username_taken", "That username is taken. Try another.")
+        user.username = data["username"]
+    if "bio" in data:
+        user.bio = (data["bio"] or "").strip() or None
+    if data.get("habit_audience"):
+        user.habit_audience = {**habit_svc.audience(user), **data["habit_audience"]}
+    for k in ("mood_for_close", "leaderboard_opt_in"):
+        if data.get(k) is not None:
+            setattr(user, k, data[k])
+    audit(db, user.id, "community_settings_updated", fields=sorted(data))
+    db.commit()
+    return _me_out(db, user)
+
+
+@router.get("/username-available")
+def username_available(name: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    try:
+        n = validate_username(name)
+    except ValueError as exc:
+        return {"available": False, "reason": str(exc)}
+    return {"available": not username_taken(db, n, user.id), "username": n}
+
+
+# ------------------------------------------------------------------ search & follow
+@router.get("/search")
+def search(q: str = Query(..., min_length=1, max_length=40), user: User = Depends(get_current_user),
+           db: Session = Depends(get_db)):
+    limiter.check(f"search:{user.id}", limit=60, window_seconds=60)
+    term = q.strip().lower().lstrip("@")
+    like = f"%{term}%"
+    rows = db.scalars(select(User).where(User.username.is_not(None), User.id != user.id,
+                                         or_(User.username.like(f"{term}%"), func.lower(User.display_name).like(like)))
+                      .order_by(User.username).limit(20)).all()
+    rows.sort(key=lambda u: (u.username != term, not u.username.startswith(term), u.username))
+    return {"items": [card(db, user, u) for u in rows]}
+
+
+@router.post("/follow/{username}", status_code=201)
+def follow(username: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    limiter.check(f"follow:{user.id}", limit=40, window_seconds=3600)
+    other = _by_username(db, username)
+    if other.id == user.id:
+        raise APIError(422, "self_follow", "You can't follow yourself.")
+    f = _follow(db, user.id, other.id)
+    if not f:
+        db.add(Follow(follower_id=user.id, followee_id=other.id))
+        audit(db, user.id, "follow_requested", target=other.id)
+        db.commit()
+    return card(db, user, other)
+
+
+@router.delete("/follow/{username}")
+def unfollow(username: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    other = _by_username(db, username)
+    f = _follow(db, user.id, other.id)
+    if f:
+        db.delete(f)
+        db.commit()
+    return card(db, user, other)
+
+
+@router.get("/requests")
+def requests(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(select(Follow).where(Follow.followee_id == user.id, Follow.status == "pending")
+                      .order_by(Follow.created_at.desc())).all()
+    return {"items": [{"id": f.id, **card(db, user, db.get(User, f.follower_id)), "requested_at": f.created_at.isoformat()}
+                      for f in rows]}
+
+
+@router.post("/requests/{fid}/{action}")
+def answer_request(fid: str, action: Literal["accept", "decline"], user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    f = db.get(Follow, fid)
+    if not f or f.followee_id != user.id or f.status != "pending":
+        raise not_found("Request")
+    other = db.get(User, f.follower_id)
+    if action == "accept":
+        f.status, f.accepted_at = "accepted", utcnow()
+        db.flush()
+        game.evaluate_badges(db, user)
+        game.evaluate_badges(db, other)
+    else:
+        db.delete(f)
+    audit(db, user.id, f"follow_{action}ed", follower=other.id)
+    db.commit()
+    return card(db, user, other)
+
+
+@router.get("/followers")
+def followers(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(select(Follow).where(Follow.followee_id == user.id, Follow.status == "accepted")
+                      .order_by(Follow.close.desc(), Follow.accepted_at.desc())).all()
+    return {"items": [{**card(db, user, db.get(User, f.follower_id)), "close": f.close} for f in rows]}
+
+
+@router.get("/following")
+def following(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(select(Follow).where(Follow.follower_id == user.id).order_by(Follow.created_at.desc())).all()
+    return {"items": [{**card(db, user, db.get(User, f.followee_id)), "status": f.status} for f in rows]}
+
+
+class CloseIn(BaseModel):
+    close: bool
+
+
+@router.patch("/followers/{username}")
+def set_close(username: str, body: CloseIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    other = _by_username(db, username)
+    f = _follow(db, other.id, user.id)
+    if not f or f.status != "accepted":
+        raise APIError(409, "not_a_follower", "Only people who follow you can be close connections.")
+    f.close = body.close
+    audit(db, user.id, "close_connection_set", other=other.id, close=body.close)
+    db.commit()
+    return {**card(db, user, other), "close": f.close}
+
+
+@router.delete("/followers/{username}")
+def remove_follower(username: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    other = _by_username(db, username)
+    f = _follow(db, other.id, user.id)
+    if f:
+        db.delete(f)
+        db.commit()
+    return {"removed": bool(f)}
+
+
+# ------------------------------------------------------------------ profile
+@router.get("/users/{username}")
+def profile(username: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    owner = _by_username(db, username)
+    rel = relationship(db, user, owner)
+    is_self = rel["self"]
+    follower = is_self or rel["you_follow"] == "accepted"
+    close = is_self or rel["you_are_close"]
+    prog = game.summary(db, owner)
+    out = {**card(db, user, owner), "xp_week": prog["xp_week"], "level_info": {k: prog[k] for k in (
+        "level", "xp", "level_start", "next_level_at", "progress")},
+        "streaks": prog["streaks"], "badges": prog["badges"], "hidden": {}}
+    aud = habit_svc.audience(owner)
+    if follower:
+        visible = [k for k, a in aud.items() if is_self or a == "followers" or (a == "close" and close)]
+        out["habits"] = habit_svc.series(db, owner, 30, visible) if visible else None
+        if len(visible) < len(aud):
+            out["hidden"]["some_habits"] = "Some habits are private or shared only with close connections."
+    else:
+        out["habits"] = None
+        out["hidden"]["habits"] = "Follow and be accepted to see habit trends."
+    if close and (is_self or owner.mood_for_close):
+        out["mood"] = limited_mood(db, owner)
+    else:
+        out["mood"] = None
+        out["hidden"]["mood"] = ("Only close connections can see a limited mood view." if owner.mood_for_close
+                                 else f"{owner.display_name} doesn't share mood.")
+    return out
+
+
+# ------------------------------------------------------------------ leaderboard
+@router.get("/leaderboard")
+def leaderboard(scope: Literal["following", "everyone"] = "following", period: Literal["week", "all"] = "week",
+                user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if scope == "following":  # friends: people you follow and people who follow you (accepted)
+        ids = set(db.scalars(select(Follow.followee_id).where(Follow.follower_id == user.id,
+                                                             Follow.status == "accepted")))
+        ids |= set(db.scalars(select(Follow.follower_id).where(Follow.followee_id == user.id,
+                                                              Follow.status == "accepted")))
+        ids.add(user.id)
+        people = db.scalars(select(User).where(User.id.in_(ids))).all()
+    else:
+        people = db.scalars(select(User).where(User.username.is_not(None),
+                                               or_(User.leaderboard_opt_in.is_(True), User.id == user.id))).all()
+    since = _week_start(user) if period == "week" else None
+    xp_q = select(XPEvent.user_id, func.coalesce(func.sum(XPEvent.amount), 0)).where(
+        XPEvent.user_id.in_([p.id for p in people]))
+    if since:
+        xp_q = xp_q.where(XPEvent.day >= since)
+    xp = dict(db.execute(xp_q.group_by(XPEvent.user_id)).all())
+    rows = sorted(people, key=lambda p: (-int(xp.get(p.id, 0)), p.username or ""))[:100]
+    items = []
+    for i, p in enumerate(rows):
+        items.append({"rank": i + 1, "username": p.username, "display_name": p.display_name,
+                      "xp": int(xp.get(p.id, 0)), "level": game.level_for(game.total_xp(db, p.id))["level"],
+                      "is_you": p.id == user.id})
+    return {"scope": scope, "period": period, "items": items,
+            "note": "XP comes from check-ins, journaling, exercises and healthy habit goals, capped at 150 a day. "
+                    "Mood never affects XP."}

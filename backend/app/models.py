@@ -49,6 +49,65 @@ class User(Base):
     quiet_hours_start: Mapped[int] = mapped_column(Integer, default=22, nullable=False)  # local hour 0-23
     quiet_hours_end: Mapped[int] = mapped_column(Integer, default=8, nullable=False)
     sos_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # community
+    username: Mapped[str | None] = mapped_column(String(24), unique=True, index=True, nullable=True)
+    bio: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    # who sees each habit: followers | close | private   (XP, level, streaks and badges are public)
+    habit_audience: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    mood_for_close: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true(), nullable=False)
+    leaderboard_opt_in: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true(), nullable=False)
+    habit_goals: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+class HabitLog(Base):
+    """One logged amount: water (ml), sleep (hours), exercise (minutes), caffeine (mg), steps."""
+
+    __tablename__ = "habit_logs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = _uid_fk()
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    day: Mapped[str] = mapped_column(String(10), nullable=False)  # local date YYYY-MM-DD it counts for
+    label: Mapped[str | None] = mapped_column(String(40), nullable=True)  # e.g. "coffee", "walk"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (Index("ix_habit_user_day", "user_id", "day"),)
+
+
+class Follow(Base):
+    """follower asks to follow followee; followee accepts. Only the followee can mark the follower as close."""
+
+    __tablename__ = "follows"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    follower_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    followee_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)  # pending | accepted
+    close: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (UniqueConstraint("follower_id", "followee_id", name="uq_follow_pair"),)
+
+
+class XPEvent(Base):
+    """XP ledger. `key` makes awards idempotent (e.g. checkin:2026-12-11)."""
+
+    __tablename__ = "xp_events"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = _uid_fk()
+    key: Mapped[str] = mapped_column(String(80), nullable=False)
+    source: Mapped[str] = mapped_column(String(24), nullable=False)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    day: Mapped[str] = mapped_column(String(10), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (UniqueConstraint("user_id", "key", name="uq_xp_user_key"), Index("ix_xp_user_day", "user_id", "day"))
+
+
+class UserBadge(Base):
+    __tablename__ = "user_badges"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = _uid_fk()
+    badge: Mapped[str] = mapped_column(String(32), nullable=False)
+    earned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (UniqueConstraint("user_id", "badge", name="uq_user_badge"),)
 
 
 class JournalEntry(Base):

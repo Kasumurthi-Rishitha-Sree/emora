@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity as ActivityIcon, BookOpen, Brain, FileText, Flame, HeartPulse, Leaf, ShieldCheck, Smile } from 'lucide-react';
+import { Activity as ActivityIcon, BookOpen, Brain, FileText, Flame, HeartPulse, Leaf, ShieldCheck, Smile, Trophy } from 'lucide-react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend } from 'recharts';
 import { dashboardApi, wellnessApi, Dashboard as DashboardData } from '../api';
 import { errorMessage } from '../api/client';
 import type { Activity } from '../api/types';
 import { CheckInWidget } from '../components/CheckInWidget';
 import { ReportDownload } from '../components/ReportDownload';
+import { LevelRing, XpBar } from '../components/community';
+import { socialApi, type MyCommunity } from '../api/community';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { EmotionChip, GlassCard, Notice, PageShell, Pill, SourceBadge, Unavailable } from '../components/ui';
@@ -17,10 +19,12 @@ export const Dashboard = () => {
   const [recs, setRecs] = useState<Activity[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [recError, setRecError] = useState<string | null>(null);
+  const [community, setCommunity] = useState<MyCommunity | null>(null);
 
   const load = useCallback(() => {
     setError(null);
     dashboardApi.get().then(setData).catch((e) => setError(errorMessage(e)));
+    socialApi.me().then(setCommunity).catch(() => undefined);
     wellnessApi
       .recommendations()
       .then((r) => setRecs(r.items.slice(0, 3)))
@@ -54,6 +58,17 @@ export const Dashboard = () => {
             <div className="text-4xl font-bold text-white">{data.checkin.streak_days}</div>
             <div className="text-sm text-gray-400">{data.checkin.streak_days === 1 ? 'day' : 'days'} in a row with a check-in</div>
           </GlassCard>
+          {community && (
+            <GlassCard title="Level & XP" icon={<Trophy size={20} />} delay={0.06} right={<Link to="/community" className="text-xs text-cyan-300 underline">Community</Link>}>
+              <div className="flex items-center gap-3">
+                <LevelRing level={community.progress.level} progress={community.progress.progress} size={60} />
+                <div className="flex-1">
+                  <div className="text-sm text-gray-300">{community.progress.xp_today} XP today · {community.progress.badges.length} badges</div>
+                  <XpBar p={community.progress} />
+                </div>
+              </div>
+            </GlassCard>
+          )}
           <GlassCard title="Your report" icon={<FileText size={20} />} delay={0.08}>
             <ReportDownload />
           </GlassCard>

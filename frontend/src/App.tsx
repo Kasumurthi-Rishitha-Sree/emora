@@ -18,6 +18,9 @@ const Consultation = lazy(() => import('./pages/Consultation').then((m) => ({ de
 const Contacts = lazy(() => import('./pages/Contacts').then((m) => ({ default: m.Contacts })));
 const Sos = lazy(() => import('./pages/Sos').then((m) => ({ default: m.Sos })));
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
+const Habits = lazy(() => import('./pages/Habits').then((m) => ({ default: m.Habits })));
+const Community = lazy(() => import('./pages/Community').then((m) => ({ default: m.Community })));
+const UserProfile = lazy(() => import('./pages/UserProfile').then((m) => ({ default: m.UserProfile })));
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, initializing } = useAuth();
@@ -55,6 +58,9 @@ function AppRoutes() {
           <Route path="/contacts" element={P(<Contacts />)} />
           <Route path="/sos" element={P(<Sos />)} />
           <Route path="/settings" element={P(<Settings />)} />
+          <Route path="/habits" element={P(<Habits />)} />
+          <Route path="/community" element={P(<Community />)} />
+          <Route path="/u/:username" element={P(<UserProfile />)} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>

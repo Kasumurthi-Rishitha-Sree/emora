@@ -14,11 +14,16 @@ from app.models import (
     CheckIn,
     Conversation,
     EmergencyEvent,
+    Follow,
+    HabitLog,
     InterventionInteraction,
     JournalEntry,
     StressAssessment,
     TrustedContact,
     User,
+    UserBadge,
+    WellbeingAlert,
+    XPEvent,
 )
 from app.routers.auth import UserOut, user_out
 from app.services.audit import audit
@@ -119,6 +124,18 @@ def export_my_data(user: User = Depends(get_current_user), db: Session = Depends
                                for a in e.attempts]}
             for e in rows(EmergencyEvent, EmergencyEvent.created_at)
         ],
+        "community": {
+            "username": user.username, "bio": user.bio, "habit_audience": user.habit_audience,
+            "mood_for_close": user.mood_for_close, "leaderboard_opt_in": user.leaderboard_opt_in,
+            "following": [{"user_id": f.followee_id, "status": f.status} for f in db.scalars(
+                select(Follow).where(Follow.follower_id == user.id))],
+            "followers": [{"user_id": f.follower_id, "status": f.status, "close": f.close} for f in db.scalars(
+                select(Follow).where(Follow.followee_id == user.id))],
+        },
+        "habits": [{"kind": h.kind, "value": h.value, "label": h.label, "day": h.day, "created_at": iso(h.created_at)}
+                   for h in rows(HabitLog, HabitLog.created_at)],
+        "xp": [{"source": x.source, "amount": x.amount, "day": x.day} for x in rows(XPEvent, XPEvent.created_at)],
+        "badges": [{"badge": b.badge, "earned_at": iso(b.earned_at)} for b in rows(UserBadge, UserBadge.earned_at)],
     }
     audit(db, user.id, "data_exported")
     db.commit()
@@ -135,6 +152,9 @@ def delete_account(body: DeleteAccountIn, user: User = Depends(get_current_user)
                   InterventionInteraction, EmergencyEvent, TrustedContact):
         for obj in db.scalars(select(model).where(model.user_id == uid)):
             db.delete(obj)
+    for model in (HabitLog, XPEvent, UserBadge, WellbeingAlert):
+        db.execute(delete(model).where(model.user_id == uid))
+    db.execute(delete(Follow).where((Follow.follower_id == uid) | (Follow.followee_id == uid)))
     db.execute(delete(AuditLog).where(AuditLog.user_id == uid))
     db.delete(user)
     db.add(AuditLog(user_id=None, action="account_deleted", detail=None))

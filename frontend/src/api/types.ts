@@ -4,6 +4,7 @@ export interface User {
   id: string;
   email: string;
   display_name: string;
+  username?: string | null;
   created_at: string;
   timezone: string;
   ai_context_enabled: boolean;

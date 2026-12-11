@@ -5,6 +5,7 @@ import { usersApi } from '../api';
 import { errorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { ConfirmDialog, GlassCard, Notice, PageShell, SmallButton, inputCls } from '../components/ui';
+import { CommunitySettings } from '../components/CommunitySettings';
 
 export const Settings = () => {
   const { user, setUser, logout } = useAuth();
@@ -109,6 +110,8 @@ export const Settings = () => {
             <p>Camera frames are analysed on the EMORA server and are not stored as images.</p>
           </div>
         </GlassCard>
+
+        <CommunitySettings />
 
         <GlassCard title="Wellness suggestions">
           <label className="flex items-center gap-3 text-sm text-gray-200 mb-4">

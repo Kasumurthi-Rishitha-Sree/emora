@@ -284,6 +284,10 @@ def complete(sid: str, background: BackgroundTasks, user: User = Depends(get_cur
     s.status = "completed"
     s.completed_at = utcnow()
     db.commit()
+    from app.services import gamification
+
+    gamification.award_event(db, user, "session", s.id)
+    db.commit()
     checkin = wellbeing.maybe_strain_checkin(db, user)
     if checkin:
         background.add_task(wellbeing.deliver, checkin.id)

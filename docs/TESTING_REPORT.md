@@ -18,12 +18,12 @@ cd frontend && npm run build && npx eslint src --ext ts,tsx
 
 | Check | Result |
 |---|---|
-| Backend tests (`pytest`) | **130 passed** |
+| Backend tests (`pytest`) | **142 passed** |
 | Migration check (`alembic upgrade` → `alembic check` → `downgrade`, SQLite) | passed |
-| Postgres SQL rendering of the migration (`alembic upgrade head --sql`) | passed (16 tables); not applied to a live Postgres |
+| Postgres SQL rendering of the migration (`alembic upgrade head --sql`) | passed (20 tables); not applied to a live Postgres |
 | Frontend type-check + production build (`tsc && vite build`) | passed |
 | ESLint | 0 errors (4 fast-refresh warnings in context files) |
-| Browser end-to-end journeys (Chrome, fake camera/mic, fixed location) | **24 / 24 passed** |
+| Browser end-to-end journeys (Chrome, fake camera/mic, fixed location) | **25 / 25 passed** |
 
 ## Per feature
 
@@ -48,6 +48,10 @@ cd frontend && npm run build && npx eslint src --ext ts,tsx
 | Insights: emotion trend lines per day, strain per day, timestamped timeline in user's time zone | yes | pytest + E2E | pass |
 | Dashboard PDF report (today / week / month / year / all) with charts | yes | pytest (all periods, empty account) + E2E download + visual check of a 200-day seeded report | pass |
 | Adaptive suggestions: recency weighting, live-session strain, "did this help" learning, variety, no-signal fallback | yes | pytest + E2E | pass |
+| Community: usernames, search, follow requests, close connections, privacy per habit, limited mood view | yes | pytest (privacy matrix: stranger / follower / close / self) + E2E with two browser users | pass |
+| Habits: goals, healthy-range rules, validation, trends | yes | pytest + E2E | pass |
+| XP rules, per-source and daily caps, no XP for mood, levels, streaks, badges, leaderboards (friends both ways, opt-out) | yes | pytest + E2E | pass |
+| Account deletion removes habits, XP, badges and connections | yes | pytest | pass |
 | "Why this works" notes with references (DOI links verified) | yes | pytest (every activity has a note and references) + E2E | pass. References checked by hand against PubMed/publishers |
 | One-click live session: start, pause, camera off (public), end → save / discard | yes | E2E | pass |
 | Voice emotion from the same speech as the chat (segment capture, EMORA's own voice excluded) | yes | Chrome with a CREMA-D recording as microphone + simulated recognition | pass (3 clips scored). **Needs a manual test with a real microphone and speakers** |

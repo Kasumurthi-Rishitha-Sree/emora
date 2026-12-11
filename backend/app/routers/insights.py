@@ -86,8 +86,14 @@ def record_intervention(body: InterventionIn, user: User = Depends(get_current_u
     row = InterventionInteraction(user_id=user.id, activity_id=body.activity_id, source=body.source,
                                   action=body.action, reason=body.reason, snooze_until=snooze_until)
     db.add(row)
+    db.flush()
+    xp = 0
+    if row.action == "completed":
+        from app.services import gamification
+
+        xp = gamification.award_event(db, user, "wellness", row.id)
     db.commit()
-    return {"id": row.id, "activity_id": row.activity_id, "action": row.action}
+    return {"id": row.id, "activity_id": row.activity_id, "action": row.action, "xp_gained": xp}
 
 
 @router.get("/api/interventions")

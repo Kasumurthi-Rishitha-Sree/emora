@@ -8,7 +8,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   initializing: boolean;
   login: (email: string, password: string) => Promise<void>;
-  signup: (displayName: string, email: string, password: string) => Promise<void>;
+  signup: (displayName: string, email: string, password: string, username?: string) => Promise<void>;
   logout: () => Promise<void>;
   setUser: (u: User) => void;
 }
@@ -47,8 +47,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setUser(res.user);
   }, []);
 
-  const signup = useCallback(async (displayName: string, email: string, password: string) => {
-    const res = await authApi.register(email, password, displayName);
+  const signup = useCallback(async (displayName: string, email: string, password: string, username?: string) => {
+    const res = await authApi.register(email, password, displayName, username);
     tokenStore.set(res.access_token);
     setUser(res.user);
   }, []);

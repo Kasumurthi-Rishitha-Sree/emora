@@ -54,6 +54,7 @@ def shot(page, name):
 
 EMAIL = f"asha-{uuid.uuid4().hex[:6]}@example.com"
 PASSWORD = "correct-horse-battery"
+USERNAME = f"asha_{uuid.uuid4().hex[:5]}"
 
 
 @step("A1 register and land on dashboard")
@@ -61,6 +62,7 @@ def register(page):
     page.goto(f"{APP}/login")
     page.get_by_role("button", name="Don't have an account? Sign Up").click()
     page.get_by_placeholder("What should EMORA call you?").fill("Asha")
+    page.get_by_placeholder(re.compile("others find you by this")).fill(USERNAME)
     page.get_by_placeholder("you@example.com").fill(EMAIL)
     page.get_by_placeholder("Create a password (min 8 characters)").fill(PASSWORD)
     page.locator("form").get_by_role("button", name="Sign Up").click()
@@ -483,6 +485,68 @@ def isolation(page):
     ctx.close()
 
 
+@step("F1 two friends: habits, follow request, close connection, privacy, leaderboard")
+def friends(page):
+    # Asha logs water until the goal is met (+XP)
+    page.goto(f"{APP}/habits")
+    water = page.get_by_test_id("habit-water")
+    for _ in range(4):
+        water.get_by_role("button", name="+500 ml").click()
+        page.wait_for_timeout(300)
+    expect(water.get_by_text("goal met")).to_be_visible(timeout=10000)
+    expect(page.get_by_text(re.compile(r"^\+\d+ XP$"))).to_be_visible()
+    page.get_by_test_id("habit-caffeine").get_by_role("button", name=re.compile("coffee")).click()
+    expect(page.get_by_test_id("habit-chart-water").locator("path.recharts-curve").first).to_be_attached(timeout=10000)
+    shot(page, "14-habits")
+
+    # a friend signs up in her own browser and asks to follow Asha
+    ctx = page.context.browser.new_context(viewport={"width": 1440, "height": 1000})
+    p2 = ctx.new_page()
+    friend = f"nayana_{uuid.uuid4().hex[:4]}"
+    p2.goto(f"{APP}/login")
+    p2.get_by_role("button", name="Don't have an account? Sign Up").click()
+    p2.get_by_placeholder("What should EMORA call you?").fill("Nayana")
+    p2.get_by_placeholder(re.compile("others find you by this")).fill(friend)
+    p2.get_by_placeholder("you@example.com").fill(f"{friend}@example.com")
+    p2.get_by_placeholder("Create a password (min 8 characters)").fill(PASSWORD)
+    p2.locator("form").get_by_role("button", name="Sign Up").click()
+    expect(p2).to_have_url(f"{APP}/dashboard", timeout=10000)
+    p2.goto(f"{APP}/community")
+    p2.get_by_label("Search people").fill(USERNAME[:7])
+    row = p2.get_by_text(f"@{USERNAME}").locator("xpath=ancestor::div[contains(@class,'justify-between')][1]")
+    row.get_by_role("button", name="Follow").click()
+    expect(row.get_by_role("button", name="Requested")).to_be_visible(timeout=10000)
+    p2.goto(f"{APP}/u/{USERNAME}")
+    expect(p2.get_by_text("Follow and be accepted to see habit trends.")).to_be_visible(timeout=10000)
+
+    # Asha accepts and makes her a close connection
+    page.goto(f"{APP}/community")
+    expect(page.get_by_label(re.compile("1 follow requests"))).to_be_visible(timeout=10000)
+    page.get_by_role("button", name="Accept").click()
+    page.get_by_role("button", name="Make close").click()
+    expect(page.get_by_text(re.compile("is now a close connection"))).to_be_visible(timeout=10000)
+    shot(page, "15-community")
+
+    # the friend now sees Asha's habits and the limited mood view
+    p2.goto(f"{APP}/u/{USERNAME}")
+    expect(p2.get_by_test_id("habit-chart-water")).to_be_visible(timeout=10000)
+    expect(p2.get_by_text(re.compile("Shared with close connections only"))).to_be_visible()
+    expect(p2.get_by_text("I'm stressed about my exams")).to_have_count(0)  # no chat or journal text
+    p2.screenshot(path=f"{SHOTS}/16-friend-profile.png", full_page=True)
+    p2.goto(f"{APP}/community")
+    lb = p2.get_by_role("list", name="Leaderboard")
+    expect(lb.get_by_text(f"@{USERNAME}")).to_be_visible(timeout=10000)
+
+    # Asha hides water: the friend no longer sees it
+    page.goto(f"{APP}/settings")
+    page.get_by_label("Who can see Water").select_option("private")
+    expect(page.get_by_text("Saved.")).to_be_visible(timeout=10000)
+    p2.goto(f"{APP}/u/{USERNAME}")
+    expect(p2.get_by_test_id("habit-chart-sleep")).to_be_visible(timeout=10000)
+    expect(p2.get_by_test_id("habit-chart-water")).to_have_count(0)
+    ctx.close()
+
+
 @step("E2 logout ends the session")
 def logout(page):
     page.goto(f"{APP}/dashboard")
@@ -507,7 +571,7 @@ if __name__ == "__main__":
         TOKEN[0] = page.evaluate("localStorage.getItem('emora_token')") or ""
         for fn in (checkin, journal, reflect, correct, gemini_down_journal, chat, crisis, method_request, chat_history,
                    voice_chat, chat_down, assessment, session_discard,
-                   insights, wellness, dashboard_report, contacts, crisis_alerts, sos, sos_idem, sos_email_down, isolation, logout):
+                   insights, wellness, dashboard_report, contacts, crisis_alerts, sos, sos_idem, sos_email_down, isolation, friends, logout):
             fn(page)
         browser.close()
     failed = [r for r in RESULTS if not r[1]]

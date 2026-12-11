@@ -22,6 +22,14 @@ class RegisterIn(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     display_name: str = Field(min_length=1, max_length=80)
     timezone: str | None = None
+    username: str | None = None
+
+    @field_validator("username")
+    @classmethod
+    def _username(cls, v: str | None) -> str | None:
+        from app.routers.social import validate_username
+
+        return validate_username(v) if v else None
 
     @field_validator("display_name")
     @classmethod
@@ -41,6 +49,7 @@ class UserOut(BaseModel):
     id: str
     email: str
     display_name: str
+    username: str | None = None
     created_at: str
     timezone: str
     ai_context_enabled: bool
@@ -63,6 +72,7 @@ def user_out(u: User) -> UserOut:
         id=u.id,
         email=u.email,
         display_name=u.display_name,
+        username=u.username,
         created_at=iso(u.created_at) or "",
         timezone=u.timezone,
         ai_context_enabled=u.ai_context_enabled,
@@ -86,7 +96,13 @@ def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
     if db.scalar(select(User).where(User.email == email)):
         raise APIError(409, "email_taken", "An account with this email already exists. Please log in.")
     tz = body.timezone if body.timezone and valid_timezone(body.timezone) else "Asia/Kolkata"
-    user = User(email=email, password_hash=hash_password(body.password), display_name=body.display_name, timezone=tz)
+    from app.routers.social import suggest_username, username_taken
+
+    if body.username and username_taken(db, body.username):
+        raise APIError(409, "username_taken", "That username is taken. Try another.")
+    username = body.username or suggest_username(db, email.split("@")[0])
+    user = User(email=email, password_hash=hash_password(body.password), display_name=body.display_name, timezone=tz,
+                username=username)
     db.add(user)
     db.flush()
     audit(db, user.id, "register")

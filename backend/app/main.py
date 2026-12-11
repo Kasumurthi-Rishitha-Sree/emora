@@ -14,10 +14,12 @@ from app.routers import (
     checkins,
     contacts,
     dashboard,
+    habits,
     health,
     insights,
     journal,
     reports,
+    social,
     sos,
     speech,
     stress,
@@ -44,7 +46,7 @@ def create_app() -> FastAPI:
     )
     install_error_handlers(app)
     for r in (health, auth, users, dashboard, journal, checkins, chat, assessments, stress, speech, insights,
-              reports, contacts, sos, support):
+              reports, contacts, sos, support, habits, social):
         app.include_router(r.router)
     return app
 

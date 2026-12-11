@@ -28,12 +28,13 @@ import type {
 const data = <T,>(p: Promise<{ data: T }>) => p.then((r) => r.data);
 
 export const authApi = {
-  register: (email: string, password: string, display_name: string) =>
+  register: (email: string, password: string, display_name: string, username?: string) =>
     data<AuthResponse>(
       apiClient.post('/api/auth/register', {
         email,
         password,
         display_name,
+        username: username || undefined,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }),
     ),
