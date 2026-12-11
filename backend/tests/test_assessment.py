@@ -98,7 +98,7 @@ def test_session_with_face_only_voice_unavailable(client, auth, face_override, s
     assert a["speech"]["transcript"] == "I am feeling okay today"
     done = client.post(f"/api/assessments/{sid}/complete", headers=auth).json()
     c = done["consolidated"]
-    assert c["available_modalities"] == ["face", "speech"] and c["missing_modalities"] == ["voice"]
+    assert c["available_modalities"] == ["face", "speech"] and c["missing_modalities"] == ["voice", "text"]
     assert c["modalities"]["voice"]["message"] == VOICE_UNAVAILABLE
     assert c["fusion"]["dominant"] == "happy" and c["modalities"]["face"]["frames_used"] == 2
     assert "not a measure of how you feel" in c["summary"]

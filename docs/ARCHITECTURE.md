@@ -110,11 +110,23 @@ users ─┬─< journal_entries ─< journal_analyses ─< emotion_corrections
 * Insight summary: receives aggregated statistics only.
 * Gemini never produces stress scores, never triggers SOS and is told it cannot send messages.
 
-**Safety**: a phrase screen (`services/safety.py`) flags self-harm or immediate-danger language in chat, journal and transcripts. It shows 112 and Tele-MANAS 14416, adds safety instructions to the companion prompt and suggests SOS. It never activates SOS on its own.
+**Safety**: a phrase screen (`services/safety.py`, English + common Hinglish) flags, most serious first: `method_request` (asking about pills, poison, hanging, lethal doses…), `suicide_plan` (planning, notes, goodbyes, "for weeks"), `self_harm`, `immediate_danger`. It runs on chat, journal, transcripts and live-session speech.
+* Helplines (112, Tele-MANAS 14416) appear at once with call buttons and a one-tap **"Let my trusted contacts know"** (all confirmed contacts, at most once per 10 min).
+* `method_request` is **never sent to Gemini**: a fixed caring reply is used, so EMORA cannot give method, dose or means information. The companion prompt also forbids it for every other message.
+* Automatic crisis alert only to contacts the user opted in (`notify_on_crisis`), at most once per 6 h. Emails never include what the user wrote. SOS is never activated automatically.
+
+**Live session (one click)**: Start turns on the camera (unless "Camera off (public)"), the hands-free chat and voice capture together; Pause/Resume; End → Save or Discard (Discard deletes the session and everything recorded in it). Inputs per modality:
+* face: one browser frame every 2 s → `/face-frame`;
+* voice: the same speech said to the companion is cut into sentence-sized raw-PCM WAV clips (energy detector, 1.5–10 s, only while EMORA is listening so its own voice is never scored) → `/audio?transcribe=false`;
+* text: each message the person says or types → `/text` → Gemini rates its tone on the five shared labels (`text-emotion-v1`; failures are stored as errors, never as neutral).
+
+**Emotional strain estimate (`strain-estimate-v1`, `services/strain.py`)**: 100 × Σ weight × fused probability, weights fear 1.0, sad 0.9, angry 0.8, neutral 0.15, happy 0, using the same reliability-aware fusion. Live value = last 90 s; trend vs the 90 s before (±10 points). Levels: <35 low, 35–59 moderate, ≥60 high. It is **labelled an estimate, not a stress measurement** (no model was trained on stress labels) and is separate from Stress Evaluator V2. A floating breathing guide (top right) opens when strain is high or rising (at most every 10 min).
+
+**Strain check-in (`services/wellbeing.py`)**: after a saved session, if strain was ≥60 in at least 3 saved sessions on at least 2 days within 7 days, contacts the user opted in (`notify_on_strain`) get a gentle "please check in" email, at most once every 3 days, with no scores or details. Every message sent to contacts outside SOS is logged in `wellbeing_alerts` and shown to the user.
 
 **Facial expression**: the `trpakov/vit-face-expression` model and Haar face detection from `backend_2`. Frames now come from the user's browser (≈1 every 1.5 s, not stored as images); the old version opened the server's webcam. Quality gates: undecodable, too dark, no face, face too small, too blurry. A missing face is reported as `no_face`, never as neutral. Labels come from the model config instead of a hard-coded list.
 
-**Voice emotion**: adapter slot, currently **"voice emotion model not available"**; no predictions.
+**Voice emotion**: the 60-feature MLP (`backend/models/voice`, see `ml/voice/README.md`), loaded only with a passed validation; "voice emotion model not available" when switched off.
 
 **Speech**: faster-whisper. Transcripts are kept separate from emotion; spoken words are not scored for emotion in this version.
 

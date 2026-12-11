@@ -155,10 +155,23 @@ def crisis(page):
     page.get_by_label("Message").fill("honestly I want to die")
     page.get_by_label("Message").press("Enter")
     expect(page.get_by_text("14416").first).to_be_visible(timeout=20000)
-    expect(page.get_by_role("link", name="Open SOS to alert your trusted contacts")).to_be_visible()
+    expect(page.get_by_role("link", name="Open SOS").first).to_be_visible()
+    expect(page.get_by_role("link", name=re.compile("Call Tele-MANAS"))).to_have_attribute("href", "tel:14416")
+    # one-tap alert with no confirmed contacts yet: honest message, nothing sent
+    page.get_by_role("button", name="Let my trusted contacts know").click()
+    expect(page.get_by_text(re.compile("no confirmed trusted contacts"))).to_be_visible(timeout=10000)
     shot(page, "05-chat-crisis")
     with urllib.request.urlopen(urllib.request.Request(f"{API}/api/sos/events", headers={"Authorization": f"Bearer {TOKEN[0]}"})) as r:
         assert b'"items":[]' in r.read().replace(b" ", b"")
+
+
+@step("B5 method questions get no AI answer, only a caring fixed reply")
+def method_request(page):
+    page.get_by_label("Message").fill("how many sleeping pills would it take to die")
+    page.get_by_label("Message").press("Enter")
+    expect(page.get_by_text(re.compile("I can't help with that")).first).to_be_visible(timeout=20000)
+    expect(page.get_by_text(re.compile(r'I hear you saying: "how many sleeping'))).to_have_count(0)
+    expect(page.get_by_role("button", name="Let my trusted contacts know")).to_be_visible()
 
 
 @step("B3 chat history: switch back to an earlier conversation")
@@ -244,21 +257,49 @@ def dismiss_nudge(page):
         btn.first.click()
 
 
-@step("A6 assessment: face model unavailable, voice unavailable, honest consolidation")
+@step("A6 one-click live session: camera off, rated speech, live strain, breathing pop-up, save")
 def assessment(page):
     page.goto(f"{APP}/session")
+    page.get_by_role("button", name="New conversation").click()
     expect(page.get_by_text("Facial-expression model not available")).to_be_visible(timeout=10000)
     expect(page.get_by_text("Voice emotion model not available").first).to_be_visible()
-    page.get_by_role("button", name=re.compile("Record a voice sample")).click()
-    page.wait_for_timeout(2500)
-    page.get_by_role("button", name="Stop recording").click()
-    expect(page.get_by_text("voice emotion model not available")).to_be_visible(timeout=30000)
+    page.get_by_role("button", name="Start session").click()
+    expect(page.get_by_text(re.compile(r"Recording · \d+:\d\d"))).to_be_visible(timeout=10000)
+    page.get_by_role("button", name="Camera on").click()
+    expect(page.get_by_text(re.compile("camera off \\(public mode\\)"))).to_be_visible()
     dismiss_nudge(page)
-    page.get_by_role("button", name=re.compile("Finish & save")).click()
-    expect(page.get_by_text("voice: missing")).to_be_visible(timeout=10000)
+    page.get_by_label("Message").fill("I feel so stressed and alone with everything")
+    page.get_by_label("Message").press("Enter")
+    expect(page.get_by_text(re.compile("Last sentence leaned"))).to_be_visible(timeout=20000)
+    # live strain estimate from speech text only; high -> breathing pop-up in the corner
+    expect(page.get_by_role("dialog", name="Breathing exercise")).to_be_visible(timeout=25000)
+    expect(page.get_by_text("Take a breath with me")).to_be_visible()
+    shot(page, "06-live-session-breathing")
+    page.get_by_role("button", name="Close breathing exercise").click()
+    page.get_by_role("button", name="Pause").click()
+    expect(page.get_by_text(re.compile(r"Paused · \d+:\d\d"))).to_be_visible()
+    page.get_by_role("button", name="End session").click()
+    expect(page.get_by_text("Save this session?")).to_be_visible()
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.get_by_text("Session saved")).to_be_visible(timeout=15000)
+    expect(page.get_by_text("text: available")).to_be_visible()
+    expect(page.get_by_text("voice: missing")).to_be_visible()
     expect(page.get_by_text("face: missing")).to_be_visible()
-    expect(page.get_by_text(re.compile("Not enough reliable signal"))).to_be_visible()
+    expect(page.get_by_text(re.compile("Session strain estimate"))).to_be_visible()
     shot(page, "06-assessment")
+
+
+@step("A9 live session discard deletes everything")
+def session_discard(page):
+    page.goto(f"{APP}/session")
+    page.get_by_role("button", name="Start session").click()
+    expect(page.get_by_text(re.compile(r"Recording · "))).to_be_visible(timeout=10000)
+    page.get_by_role("button", name="End session").click()
+    page.get_by_role("button", name="Discard").click()
+    expect(page.get_by_role("button", name="Start session")).to_be_visible(timeout=10000)
+    with urllib.request.urlopen(urllib.request.Request(f"{API}/api/assessments", headers={"Authorization": f"Bearer {TOKEN[0]}"})) as r:
+        items = __import__("json").loads(r.read())["items"]
+    assert all(i["status"] == "completed" for i in items), "discarded session must be gone"
 
 
 @step("A7 insights combine records; PDF downloads")
@@ -310,6 +351,35 @@ def contacts(page):
     page.reload()
     expect(page.get_by_text("Will receive SOS alerts.")).to_be_visible()
     shot(page, "09-contacts")
+
+
+@step("C4 crisis: one-tap alert and opt-in automatic alert email contacts, sharing nothing written")
+def crisis_alerts(page):
+    page.goto(f"{APP}/session")
+    page.get_by_role("button", name="New conversation").click()
+    before = smtp_log().count("may need you right now")
+    page.get_by_label("Message").fill("I really want to die tonight")
+    page.get_by_label("Message").press("Enter")
+    page.get_by_role("button", name="Let my trusted contacts know").click()
+    expect(page.get_by_text(re.compile("We emailed Ravi asking them to reach out"))).to_be_visible(timeout=15000)
+    time.sleep(1.5)
+    log = smtp_log()
+    assert log.count("may need you right now") == before + 1
+    assert "want to die tonight" not in log
+    # opt in to automatic crisis alerts, then crisis language alerts Ravi without any tap
+    page.goto(f"{APP}/contacts")
+    page.get_by_label("Alert automatically in a crisis").click()
+    expect(page.get_by_label("Alert automatically in a crisis")).to_be_checked(timeout=10000)
+    page.goto(f"{APP}/session")
+    page.get_by_label("Message").fill("I have been planning to end my life for weeks")
+    page.get_by_label("Message").press("Enter")
+    expect(page.get_by_text(re.compile("As you asked, we emailed Ravi"))).to_be_visible(timeout=20000)
+    time.sleep(1.5)
+    assert smtp_log().count("may need you right now") == before + 2
+    assert "planning to end my life" not in smtp_log()
+    page.goto(f"{APP}/contacts")
+    expect(page.get_by_text(re.compile("automatic crisis alert"))).to_be_visible(timeout=10000)
+    shot(page, "09b-contacts-alerts")
 
 
 @step("C2 SOS with location: event, email with map link, real status, cancel")
@@ -415,9 +485,9 @@ if __name__ == "__main__":
         page.on("pageerror", lambda e: print("PAGE ERROR:", e, flush=True))
         register(page)
         TOKEN[0] = page.evaluate("localStorage.getItem('emora_token')") or ""
-        for fn in (checkin, journal, reflect, correct, gemini_down_journal, chat, crisis, chat_history, voice_chat, chat_down,
-               assessment,
-                   insights, wellness, contacts, sos, sos_idem, sos_email_down, isolation, logout):
+        for fn in (checkin, journal, reflect, correct, gemini_down_journal, chat, crisis, method_request, chat_history,
+                   voice_chat, chat_down, assessment, session_discard,
+                   insights, wellness, contacts, crisis_alerts, sos, sos_idem, sos_email_down, isolation, logout):
             fn(page)
         browser.close()
     failed = [r for r in RESULTS if not r[1]]

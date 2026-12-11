@@ -1,7 +1,7 @@
 import json
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -16,7 +16,8 @@ from app.deps import get_current_user
 from app.models import ChatMessage, Conversation, User, utcnow
 from app.services.companion import build_context_block, build_system, history_contents, suggested_actions
 from app.services.gemini import GeminiError, GeminiService, gemini_http_error, get_chat_gemini_service
-from app.services.safety import safety_payload, screen
+from app.services import wellbeing
+from app.services.safety import METHOD_REQUEST_REPLY, safety_payload, screen
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -39,6 +40,17 @@ def _get_conv(db: Session, user: User, conv_id: str) -> Conversation:
     if not c or c.user_id != user.id:
         raise not_found("Conversation")
     return c
+
+
+def _crisis_alert(db: Session, user: User, flag: str | None, source: str, background: BackgroundTasks) -> dict | None:
+    """Automatic crisis alert to opted-in contacts (rate-limited). Returns what the user is told."""
+    if not flag:
+        return None
+    alert = wellbeing.maybe_crisis_auto(db, user, flag, source)
+    if not alert:
+        return None
+    background.add_task(wellbeing.deliver, alert.id)
+    return wellbeing.alert_out(alert)
 
 
 def _prepare(body: "ChatIn", user: User, db: Session) -> dict:
@@ -69,9 +81,19 @@ def _prepare(body: "ChatIn", user: User, db: Session) -> dict:
 
 
 @router.post("")
-def send_message(body: ChatIn, user: User = Depends(get_current_user), db: Session = Depends(get_db),
-                 gemini: GeminiService = Depends(get_chat_gemini_service)):
+def send_message(body: ChatIn, background: BackgroundTasks, user: User = Depends(get_current_user),
+                 db: Session = Depends(get_db), gemini: GeminiService = Depends(get_chat_gemini_service)):
     p = _prepare(body, user, db)
+    crisis_alert = _crisis_alert(db, user, p["flag"], "chat", background)
+    if p["flag"] == "method_request":  # never sent to the AI; fixed caring reply
+        bot = ChatMessage(conversation_id=p["conv"].id, user_id=user.id, role="assistant",
+                          content=METHOD_REQUEST_REPLY, model="safety-template")
+        db.add(bot)
+        db.commit()
+        return {"conversation_id": p["conv"].id, "user_message": _msg_out(p["user_msg"]),
+                "assistant_message": _msg_out(bot), "safety": p["safety"], "crisis_alert": crisis_alert,
+                "context_used": False, "suggested_actions": suggested_actions(p["text"], p["flag"]),
+                "source": "safety_template"}
     try:
         reply, used_model = gemini.generate_text(system=p["system"], contents=p["contents"], temperature=0.85,
                                                  return_model=True, thinking=get_settings().gemini_chat_thinking)
@@ -87,6 +109,7 @@ def send_message(body: ChatIn, user: User = Depends(get_current_user), db: Sessi
         "user_message": _msg_out(p["user_msg"]),
         "assistant_message": _msg_out(bot),
         "safety": p["safety"],
+        "crisis_alert": crisis_alert,
         "context_used": bool(p["context"]),
         "suggested_actions": suggested_actions(p["text"], p["flag"]),
         "source": "ai_generated",
@@ -94,16 +117,37 @@ def send_message(body: ChatIn, user: User = Depends(get_current_user), db: Sessi
 
 
 @router.post("/stream")
-def stream_message(body: ChatIn, user: User = Depends(get_current_user), db: Session = Depends(get_db),
-                   gemini: GeminiService = Depends(get_chat_gemini_service)):
+def stream_message(body: ChatIn, background: BackgroundTasks, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db), gemini: GeminiService = Depends(get_chat_gemini_service)):
     """Same as POST /api/chat, but the reply arrives as it is generated (newline-delimited JSON):
     {"type":"start",...} {"type":"delta","text":...}... then {"type":"done",...} or {"type":"error",...}."""
     p = _prepare(body, user, db)
     conv_id, user_id = p["conv"].id, user.id
+    crisis_alert = _crisis_alert(db, user, p["flag"], "chat", background)
     head = {"type": "start", "conversation_id": conv_id, "user_message": _msg_out(p["user_msg"]),
-            "safety": p["safety"], "context_used": bool(p["context"])}
+            "safety": p["safety"], "crisis_alert": crisis_alert, "context_used": bool(p["context"])}
     st = get_settings()
     thinking = st.gemini_voice_thinking if body.voice else st.gemini_chat_thinking
+
+    def template_events():
+        yield json.dumps(head) + "\n"
+        yield json.dumps({"type": "delta", "text": METHOD_REQUEST_REPLY}) + "\n"
+        sdb = SessionLocal()
+        try:
+            bot = ChatMessage(conversation_id=conv_id, user_id=user_id, role="assistant", content=METHOD_REQUEST_REPLY,
+                              model="safety-template")
+            sdb.add(bot)
+            sdb.commit()
+            done = {"type": "done", "assistant_message": _msg_out(bot), "model": "safety-template",
+                    "suggested_actions": suggested_actions(p["text"], p["flag"])}
+        finally:
+            sdb.close()
+        yield json.dumps(done) + "\n"
+
+    if p["flag"] == "method_request":  # never sent to the AI
+        return StreamingResponse(template_events(), media_type="application/x-ndjson",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+                                 background=background)
 
     def events():
         yield json.dumps(head) + "\n"
@@ -136,7 +180,7 @@ def stream_message(body: ChatIn, user: User = Depends(get_current_user), db: Ses
         yield json.dumps(done) + "\n"
 
     return StreamingResponse(events(), media_type="application/x-ndjson",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}, background=background)
 
 
 @router.get("/conversations")

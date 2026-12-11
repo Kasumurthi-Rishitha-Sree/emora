@@ -18,12 +18,12 @@ cd frontend && npm run build && npx eslint src --ext ts,tsx
 
 | Check | Result |
 |---|---|
-| Backend tests (`pytest`) | **78 passed** |
+| Backend tests (`pytest`) | **122 passed** |
 | Migration check (`alembic upgrade` → `alembic check` → `downgrade`, SQLite) | passed |
-| Postgres SQL rendering of the migration (`alembic upgrade head --sql`) | passed (15 tables); not applied to a live Postgres |
+| Postgres SQL rendering of the migration (`alembic upgrade head --sql`) | passed (16 tables); not applied to a live Postgres |
 | Frontend type-check + production build (`tsc && vite build`) | passed |
 | ESLint | 0 errors (4 fast-refresh warnings in context files) |
-| Browser end-to-end journeys (Chrome, fake camera/mic, fixed location) | **20 / 20 passed** |
+| Browser end-to-end journeys (Chrome, fake camera/mic, fixed location) | **23 / 23 passed** |
 
 ## Per feature
 
@@ -42,6 +42,15 @@ cd frontend && npm run build && npx eslint src --ext ts,tsx
 | Chat history: list, reopen, delete conversations | yes | E2E (reopen) | pass |
 | Hands-free voice conversation: auto-send after a pause, spoken replies, keeps listening, barge-in | yes | E2E with **simulated** speech recognition and speech output | loop passes. **Real microphone recognition, voice quality and barge-in sensitivity need a manual test in Chrome/Safari** |
 | Crisis language → resources, no auto-SOS | yes | pytest + E2E | pass |
+| Crisis screen: plans, method questions, Hinglish; no false alarms on everyday phrases (17 cases) | yes | pytest | pass. A phrase screen, not a risk assessment; it will miss some wordings |
+| Method questions never reach Gemini (fixed caring reply) | yes | pytest + E2E | pass |
+| One-tap crisis alert; opt-in automatic crisis alert; rate limits; no content in emails | yes | pytest + E2E (local SMTP) | pass |
+| One-click live session: start, pause, camera off (public), end → save / discard | yes | E2E | pass |
+| Voice emotion from the same speech as the chat (segment capture, EMORA's own voice excluded) | yes | Chrome with a CREMA-D recording as microphone + simulated recognition | pass (3 clips scored). **Needs a manual test with a real microphone and speakers** |
+| Speech-text emotion per utterance (Gemini), failures stored as errors | yes | pytest + E2E (test double) | pass. Real Gemini ratings not checked |
+| Strain estimate formula, levels, trend, exclusion of unreliable modalities | yes | pytest | pass. A labelled heuristic, not a validated stress measure |
+| Breathing pop-up when strain is high/rising | yes | E2E | pass |
+| Strain check-in: needs 3 high sessions on 2 days, opt-in only, 3-day cooldown, no scores in email | yes | pytest | pass |
 | Chat while Gemini is down keeps the user's message | yes | pytest + E2E | pass |
 | Daily check-ins | yes | pytest + E2E | pass |
 | Assessment: face-only, camera unavailable, transcription failure, voice unavailable, completion, closed session | yes | pytest (stand-in face model) + E2E (models off) | pass |

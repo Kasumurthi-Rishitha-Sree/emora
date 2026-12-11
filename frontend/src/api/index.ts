@@ -16,6 +16,8 @@ import type {
   ModalityPrediction,
   ModelStatus,
   Safety,
+  Strain,
+  WellbeingAlert,
   SupportPlace,
   User,
   EffectiveEmotions,
@@ -130,13 +132,19 @@ export const assessmentsApi = {
       apiClient.post(`/api/assessments/${id}/face-frame`, fd, { timeout: 20000 }),
     );
   },
-  audio: (id: string, file: File) => {
+  audio: (id: string, file: File, opts: { transcribe?: boolean } = {}) => {
     const fd = new FormData();
     fd.append('audio', file);
-    return data<{ voice: ModalityPrediction; speech: ModalityPrediction; safety: Safety | null }>(
-      apiClient.post(`/api/assessments/${id}/audio`, fd, { timeout: 120000 }),
+    return data<{ voice: ModalityPrediction; speech: ModalityPrediction | null; safety: Safety | null; crisis_alert: WellbeingAlert | null }>(
+      apiClient.post(`/api/assessments/${id}/audio`, fd, { timeout: 120000, params: { transcribe: opts.transcribe ?? true } }),
     );
   },
+  text: (id: string, text: string) =>
+    data<{ text: ModalityPrediction; safety: Safety | null; crisis_alert: WellbeingAlert | null }>(
+      apiClient.post(`/api/assessments/${id}/text`, { text }, { timeout: 30000 }),
+    ),
+  strain: (id: string) => data<Strain>(apiClient.get(`/api/assessments/${id}/strain`)),
+  discard: (id: string) => apiClient.delete(`/api/assessments/${id}`),
   complete: (id: string) => data<AssessmentSession>(apiClient.post(`/api/assessments/${id}/complete`)),
 };
 
@@ -173,10 +181,17 @@ export const wellnessApi = {
 
 export const contactsApi = {
   list: () =>
-    data<{ items: Contact[]; shared_during_sos: string[]; never_shared: string[] }>(apiClient.get('/api/contacts')),
+    data<{ items: Contact[]; shared_during_sos: string[]; never_shared: string[]; checkin_info: string; crisis_info: string }>(
+      apiClient.get('/api/contacts'),
+    ),
   add: (body: { name: string; email: string; relationship?: string; priority?: number; notify_enabled?: boolean }) =>
     data<Contact>(apiClient.post('/api/contacts', body)),
-  update: (id: string, body: Partial<{ name: string; email: string; relationship: string; priority: number; notify_enabled: boolean }>) =>
+  crisisAlert: () => data<WellbeingAlert>(apiClient.post('/api/contacts/crisis-alert')),
+  alerts: () => data<{ items: WellbeingAlert[] }>(apiClient.get('/api/contacts/alerts')),
+  update: (
+    id: string,
+    body: Partial<{ name: string; email: string; relationship: string; priority: number; notify_enabled: boolean; notify_on_strain: boolean; notify_on_crisis: boolean }>,
+  ) =>
     data<Contact>(apiClient.patch(`/api/contacts/${id}`, body)),
   remove: (id: string) => apiClient.delete(`/api/contacts/${id}`),
   resendVerification: (id: string) => data<Contact>(apiClient.post(`/api/contacts/${id}/send-verification`)),

@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { History, Mic, MicOff, PhoneOff, Plus, Send, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { chatApi, speechApi } from '../api';
 import { ApiError, errorMessage } from '../api/client';
 import { streamChat } from '../api/chatStream';
-import type { Safety } from '../api/types';
+import type { Safety, WellbeingAlert } from '../api/types';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
 import { useTextToSpeech } from '../hooks/useTextToSpeech';
-import { useVoiceConversation } from '../hooks/useVoiceConversation';
+import { useVoiceConversation, type VoiceState } from '../hooks/useVoiceConversation';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { NeonButton } from './NeonButton';
@@ -53,7 +53,25 @@ const VOICE_LABEL: Record<string, string> = {
   speaking: 'Speaking… talk to interrupt',
 };
 
-export const CompanionChat = ({ onSafety, speechToTextAvailable }: { onSafety: (s: Safety | null) => void; speechToTextAvailable?: boolean }) => {
+export interface CompanionControl {
+  startVoice: () => Promise<boolean>;
+  stopVoice: () => void;
+  voiceState: () => VoiceState;
+}
+
+interface Props {
+  onSafety: (s: Safety | null) => void;
+  speechToTextAvailable?: boolean;
+  /** every message the person sends (typed or spoken), e.g. for live speech-text emotion */
+  onUserMessage?: (text: string, spoken: boolean) => void;
+  /** an automatic crisis alert was sent to opted-in contacts */
+  onCrisisAlert?: (a: WellbeingAlert) => void;
+  onVoiceState?: (s: VoiceState) => void;
+  /** lets a parent (the one-click live session) start/stop hands-free voice */
+  controlRef?: MutableRefObject<CompanionControl | null>;
+}
+
+export const CompanionChat = ({ onSafety, speechToTextAvailable, onUserMessage, onCrisisAlert, onVoiceState, controlRef }: Props) => {
   const { colors } = useTheme();
   const { user } = useAuth();
   const [messages, setMessages] = useState<Message[]>([{ key: k(), role: 'assistant', text: GREETING }]);
@@ -107,6 +125,7 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable }: { onSafety: (
       const msg = text.trim();
       if (!msg) return;
       const v = voiceRef.current;
+      onUserMessage?.(msg, !!opts.voice);
       const botKey = k();
       setMessages((p) => [...p, { key: k(), role: 'user', text: msg }, { key: botKey, role: 'assistant', text: '', streaming: true }]);
       setInputText('');
@@ -125,6 +144,7 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable }: { onSafety: (
             onStart: (s) => {
               setConv(s.conversation_id);
               onSafety(s.safety);
+              if (s.crisis_alert) onCrisisAlert?.(s.crisis_alert);
             },
             onDelta: (t) => {
               full += t;
@@ -162,12 +182,20 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable }: { onSafety: (
         }
       }
     },
-    [mode, useContext, readAloud, tts, onSafety],
+    [mode, useContext, readAloud, tts, onSafety, onUserMessage, onCrisisAlert],
   );
 
   const voice = useVoiceConversation({ onUtterance: (t) => void send(t, { voice: true }) });
   voiceRef.current = voice;
   const voiceOn = voice.state !== 'off';
+  const voiceStateRef = useRef<VoiceState>('off');
+  voiceStateRef.current = voice.state;
+  useEffect(() => {
+    onVoiceState?.(voice.state);
+  }, [voice.state, onVoiceState]);
+  if (controlRef) {
+    controlRef.current = { startVoice: voice.start, stopVoice: voice.stop, voiceState: () => voiceStateRef.current };
+  }
 
   const retryLast = () => {
     const last = [...messages].reverse().find((m) => m.role === 'user' && m.failed);

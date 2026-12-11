@@ -1,7 +1,8 @@
 import os
 import tempfile
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, UploadFile
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,7 +15,11 @@ from app.models import AssessmentSession, ModalityPrediction, User, utcnow
 from app.services.face_model import FaceExpressionModel, get_face_model
 from app.services.fusion import FUSION_VERSION, aggregate_face, describe, fuse
 from app.services.model_registry import VOICE_UNAVAILABLE, voice_slot
+from app.services import strain as strain_svc
+from app.services import wellbeing
+from app.services.gemini import GeminiError, GeminiService, get_chat_gemini_service
 from app.services.safety import safety_payload, screen
+from app.services.text_emotion import MIN_WORDS, TEXT_EMOTION_VERSION, classify
 from app.services.transcription import Transcriber, get_transcriber
 
 router = APIRouter(prefix="/api/assessments", tags=["assessments"])
@@ -114,12 +119,66 @@ def face_frame(sid: str, image: UploadFile = File(...), user: User = Depends(get
     return _pred_out(p)
 
 
-@router.post("/{sid}/audio")
-def audio(sid: str, audio: UploadFile = File(...), user: User = Depends(get_current_user),
-          db: Session = Depends(get_db), transcriber: Transcriber = Depends(get_transcriber)):
+def _crisis(db: Session, user: User, flag: str | None, background: BackgroundTasks) -> dict | None:
+    alert = wellbeing.maybe_crisis_auto(db, user, flag, "live_session") if flag else None
+    if not alert:
+        return None
+    background.add_task(wellbeing.deliver, alert.id)
+    return wellbeing.alert_out(alert)
+
+
+class TextIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/{sid}/text")
+def text_utterance(sid: str, body: TextIn, background: BackgroundTasks, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db), gemini: GeminiService = Depends(get_chat_gemini_service)):
+    """One thing the person said during a live session -> speech-text emotion (the 'text' modality)."""
     s = _get_session(db, user, sid)
     _require_active(s)
-    limiter.check(f"audio:{user.id}", limit=20, window_seconds=600)
+    limiter.check(f"text:{user.id}", limit=60, window_seconds=600)
+    text = body.text.strip()
+    flag = screen(text)
+    if len(text.split()) < MIN_WORDS:
+        p = ModalityPrediction(session_id=s.id, user_id=user.id, modality="text", status="too_short",
+                               message="Too short to rate.", model_version=TEXT_EMOTION_VERSION)
+    else:
+        try:
+            probs, used = classify(gemini, text)
+            p = ModalityPrediction(session_id=s.id, user_id=user.id, modality="text", status="ok", probabilities=probs,
+                                   confidence=max(probs.values()), model_version=f"{TEXT_EMOTION_VERSION}/{used}")
+        except GeminiError as exc:
+            p = ModalityPrediction(session_id=s.id, user_id=user.id, modality="text", status="error",
+                                   message=f"Speech-text emotion unavailable ({exc.code}).",
+                                   model_version=TEXT_EMOTION_VERSION)
+    db.add(p)
+    db.commit()
+    return {"text": _pred_out(p), "safety": safety_payload(flag), "crisis_alert": _crisis(db, user, flag, background)}
+
+
+@router.get("/{sid}/strain")
+def live_strain(sid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Live emotional strain ESTIMATE from the last 90 s of face, voice and speech-text signals."""
+    s = _get_session(db, user, sid)
+    return strain_svc.live(s.predictions)
+
+
+@router.delete("/{sid}", status_code=204)
+def discard(sid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """'Discard' at the end of a live session: deletes the session and everything recorded in it."""
+    db.delete(_get_session(db, user, sid))
+    db.commit()
+
+
+@router.post("/{sid}/audio")
+def audio(sid: str, background: BackgroundTasks, audio: UploadFile = File(...),
+          transcribe: bool = Query(True, description="false for live-session speech segments (already transcribed)"),
+          user: User = Depends(get_current_user), db: Session = Depends(get_db),
+          transcriber: Transcriber = Depends(get_transcriber)):
+    s = _get_session(db, user, sid)
+    _require_active(s)
+    limiter.check(f"audio:{user.id}", limit=120, window_seconds=600)
     data = audio.file.read(MAX_AUDIO_BYTES + 1)
     if len(data) > MAX_AUDIO_BYTES:
         raise APIError(413, "audio_too_large", "Recording is too large (max 10 MB).")
@@ -151,23 +210,27 @@ def audio(sid: str, audio: UploadFile = File(...), user: User = Depends(get_curr
                 else:
                     voice = ModalityPrediction(session_id=s.id, user_id=user.id, modality="voice", status="error",
                                                message="Voice emotion inference failed.")
-        # Speech-to-text: independent of the voice model.
-        t = transcriber.transcribe(path)
-        speech = ModalityPrediction(session_id=s.id, user_id=user.id, modality="speech", status=t.status,
-                                    transcript=t.text, model_version=transcriber.version, message=t.message)
+        # Speech-to-text: independent of the voice model. Skipped for live segments (the browser transcribes).
+        speech = None
+        if transcribe:
+            t = transcriber.transcribe(path)
+            speech = ModalityPrediction(session_id=s.id, user_id=user.id, modality="speech", status=t.status,
+                                        transcript=t.text, model_version=transcriber.version, message=t.message)
     finally:
         try:
             os.remove(path)
         except OSError:
             pass
-    db.add_all([voice, speech])
+    db.add_all([x for x in (voice, speech) if x is not None])
     db.commit()
-    return {"voice": _pred_out(voice), "speech": _pred_out(speech),
-            "safety": safety_payload(screen(speech.transcript or ""))}
+    flag = screen(speech.transcript or "") if speech else None
+    return {"voice": _pred_out(voice), "speech": _pred_out(speech) if speech else None,
+            "safety": safety_payload(flag), "crisis_alert": _crisis(db, user, flag, background)}
 
 
 @router.post("/{sid}/complete")
-def complete(sid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def complete(sid: str, background: BackgroundTasks, user: User = Depends(get_current_user),
+             db: Session = Depends(get_db)):
     s = _get_session(db, user, sid)
     _require_active(s)
     preds = s.predictions
@@ -196,15 +259,20 @@ def complete(sid: str, user: User = Depends(get_current_user), db: Session = Dep
     else:
         speech_agg = {"status": speeches[-1].status if speeches else "not_provided",
                       "message": (speeches[-1].message if speeches else "no recording")}
-    fused = fuse({"face": face_agg, "voice": voice_agg,
-                  "text": {"status": "not_scored", "message": "speech text not scored for emotion"}})
-    available = [m for m, agg in (("face", face_agg), ("voice", voice_agg)) if agg.get("status") == "ok"]
+    mods = strain_svc.modalities_from(preds)
+    text_agg = mods["text"] if any(p.modality == "text" for p in preds) else \
+        {"status": "not_provided", "message": "no live speech was rated for emotion"}
+    fused = fuse({"face": face_agg, "voice": voice_agg, "text": text_agg})
+    session_strain = strain_svc.compute(preds)
+    available = [m for m, agg in (("face", face_agg), ("voice", voice_agg), ("text", text_agg))
+                 if agg.get("status") == "ok"]
     if transcripts:
         available.append("speech")
-    missing = [m for m in ("face", "voice", "speech") if m not in available]
+    missing = [m for m in ("face", "voice", "text", "speech") if m not in available]
     consolidated = {
         "assessment_version": FUSION_VERSION,
-        "modalities": {"face": face_agg, "voice": voice_agg, "speech": speech_agg},
+        "modalities": {"face": face_agg, "voice": voice_agg, "text": text_agg, "speech": speech_agg},
+        "strain": session_strain,
         "available_modalities": available,
         "missing_modalities": missing,
         "fusion": fused,
@@ -216,4 +284,7 @@ def complete(sid: str, user: User = Depends(get_current_user), db: Session = Dep
     s.status = "completed"
     s.completed_at = utcnow()
     db.commit()
-    return _session_out(s)
+    checkin = wellbeing.maybe_strain_checkin(db, user)
+    if checkin:
+        background.add_task(wellbeing.deliver, checkin.id)
+    return {**_session_out(s), "strain_checkin": wellbeing.alert_out(checkin) if checkin else None}

@@ -1,6 +1,6 @@
 import html
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
@@ -13,9 +13,10 @@ from app.core.security import new_url_token, sha256_hex
 from app.core.timeutil import iso
 from app.db import get_db
 from app.deps import get_current_user
-from app.models import TrustedContact, User, utcnow
+from app.models import TrustedContact, User, WellbeingAlert, utcnow
 from app.services.audit import audit
 from app.services.email import EmailProvider, get_email_provider
+from app.services import wellbeing
 
 router = APIRouter(prefix="/api/contacts", tags=["contacts"])
 
@@ -28,6 +29,10 @@ SHARED_INFO = [
     "A map link to your location, only if you allow location access at that moment",
 ]
 NOT_SHARED = ["Journal entries", "Conversations with EMORA", "Check-ins, assessments or any emotion data"]
+CHECKIN_INFO = ("Optional, per contact. A gentle 'please check in' email when your strain estimate stays high in "
+                "several sessions on different days (at most once every 3 days). No scores or details are shared.")
+CRISIS_INFO = ("Optional, per contact. An email asking them to reach out right away if you talk to EMORA about "
+               "suicide or harming yourself (at most once every 6 hours). Nothing you wrote is shared.")
 
 
 class ContactIn(BaseModel):
@@ -36,6 +41,8 @@ class ContactIn(BaseModel):
     relationship: str | None = Field(None, max_length=60)
     priority: int = Field(1, ge=1, le=10)
     notify_enabled: bool = True
+    notify_on_strain: bool = False
+    notify_on_crisis: bool = False
 
 
 class ContactUpdate(BaseModel):
@@ -44,6 +51,8 @@ class ContactUpdate(BaseModel):
     relationship: str | None = Field(None, max_length=60)
     priority: int | None = Field(None, ge=1, le=10)
     notify_enabled: bool | None = None
+    notify_on_strain: bool | None = None
+    notify_on_crisis: bool | None = None
 
 
 def contact_out(c: TrustedContact) -> dict:
@@ -52,6 +61,7 @@ def contact_out(c: TrustedContact) -> dict:
             "verification_status": c.verification_status, "verification_sent_at": iso(c.verification_sent_at),
             "verification_error": c.verification_error, "verified_at": iso(c.verified_at),
             "will_receive_sos": c.notify_enabled and c.verification_status == "verified",
+            "notify_on_strain": c.notify_on_strain, "notify_on_crisis": c.notify_on_crisis,
             "created_at": iso(c.created_at)}
 
 
@@ -95,7 +105,24 @@ def list_contacts(user: User = Depends(get_current_user), db: Session = Depends(
     rows = db.scalars(select(TrustedContact).where(TrustedContact.user_id == user.id)
                       .order_by(TrustedContact.priority, TrustedContact.created_at)).all()
     return {"items": [contact_out(c) for c in rows], "shared_during_sos": SHARED_INFO,
-            "never_shared": NOT_SHARED}
+            "never_shared": NOT_SHARED, "checkin_info": CHECKIN_INFO, "crisis_info": CRISIS_INFO}
+
+
+@router.post("/crisis-alert", status_code=202)
+def crisis_alert(background: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """One tap: ask every confirmed, enabled trusted contact to reach out now. Shares no content."""
+    alert = wellbeing.crisis_manual(db, user)
+    audit(db, user.id, "crisis_alert_manual", alert_id=alert.id)
+    db.commit()
+    background.add_task(wellbeing.deliver, alert.id)
+    return wellbeing.alert_out(alert)
+
+
+@router.get("/alerts")
+def list_alerts(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(select(WellbeingAlert).where(WellbeingAlert.user_id == user.id)
+                      .order_by(WellbeingAlert.created_at.desc()).limit(20)).all()
+    return {"items": [wellbeing.alert_out(a) for a in rows]}
 
 
 @router.post("", status_code=201)
@@ -110,7 +137,8 @@ def add_contact(body: ContactIn, user: User = Depends(get_current_user), db: Ses
     if db.scalar(select(TrustedContact).where(TrustedContact.user_id == user.id, TrustedContact.email == email)):
         raise APIError(409, "duplicate_contact", "This email is already one of your trusted contacts.")
     c = TrustedContact(user_id=user.id, name=body.name.strip(), email=email, relationship_label=body.relationship,
-                       priority=body.priority, notify_enabled=body.notify_enabled)
+                       priority=body.priority, notify_enabled=body.notify_enabled,
+                       notify_on_strain=body.notify_on_strain, notify_on_crisis=body.notify_on_crisis)
     db.add(c)
     db.flush()
     _send_verification(c, user, provider)
@@ -142,6 +170,9 @@ def update_contact(cid: str, body: ContactUpdate, user: User = Depends(get_curre
         c.priority = data["priority"]
     if data.get("notify_enabled") is not None:
         c.notify_enabled = data["notify_enabled"]
+    for flag in ("notify_on_strain", "notify_on_crisis"):
+        if data.get(flag) is not None:
+            setattr(c, flag, data[flag])
     c.updated_at = utcnow()
     audit(db, user.id, "contact_updated", contact_id=c.id)
     db.commit()

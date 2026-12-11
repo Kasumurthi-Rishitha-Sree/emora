@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Mail, Pencil, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
 import { contactsApi } from '../api';
 import { errorMessage } from '../api/client';
-import type { Contact } from '../api/types';
+import type { Contact, WellbeingAlert } from '../api/types';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ConfirmDialog, GlassCard, Notice, PageShell, Pill, SmallButton, inputCls } from '../components/ui';
@@ -22,6 +22,8 @@ export const Contacts = () => {
   const [items, setItems] = useState<Contact[] | null>(null);
   const [shared, setShared] = useState<string[]>([]);
   const [neverShared, setNeverShared] = useState<string[]>([]);
+  const [optInfo, setOptInfo] = useState<{ checkin: string; crisis: string } | null>(null);
+  const [alerts, setAlerts] = useState<WellbeingAlert[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState<string | null>(null);
@@ -37,9 +39,14 @@ export const Contacts = () => {
         setItems(r.items);
         setShared(r.shared_during_sos);
         setNeverShared(r.never_shared);
+        setOptInfo({ checkin: r.checkin_info, crisis: r.crisis_info });
         setError(null);
       })
       .catch((e) => setError(errorMessage(e)));
+    contactsApi
+      .alerts()
+      .then((r) => setAlerts(r.items))
+      .catch(() => undefined);
   }, []);
   useEffect(load, [load]);
 
@@ -66,6 +73,15 @@ export const Contacts = () => {
       setFormError(errorMessage(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const toggleFlag = async (c: Contact, flag: 'notify_on_strain' | 'notify_on_crisis') => {
+    try {
+      await contactsApi.update(c.id, { [flag]: !c[flag] });
+      load();
+    } catch (e) {
+      setError(errorMessage(e));
     }
   };
 
@@ -143,6 +159,12 @@ export const Contacts = () => {
                   <label className="text-sm text-gray-300 flex items-center gap-2 mr-2">
                     <input type="checkbox" checked={c.notify_enabled} onChange={() => void toggleNotify(c)} /> SOS alerts on
                   </label>
+                  <label className="text-sm text-gray-300 flex items-center gap-2 mr-2" title={optInfo?.checkin}>
+                    <input type="checkbox" checked={c.notify_on_strain} onChange={() => void toggleFlag(c, 'notify_on_strain')} /> Check-in when my strain stays high
+                  </label>
+                  <label className="text-sm text-gray-300 flex items-center gap-2 mr-2" title={optInfo?.crisis}>
+                    <input type="checkbox" checked={c.notify_on_crisis} onChange={() => void toggleFlag(c, 'notify_on_crisis')} /> Alert automatically in a crisis
+                  </label>
                   {c.verification_status !== 'verified' && (
                     <SmallButton onClick={() => void resend(c)}>
                       <RefreshCw size={13} /> Resend confirmation
@@ -214,6 +236,29 @@ export const Contacts = () => {
             </div>
             <Link to="/settings" className="text-sm text-cyan-300 underline mt-3 inline-block">Set your SOS message</Link>
           </GlassCard>
+
+          {optInfo && (
+            <GlassCard title="Check-ins and crisis alerts (optional)">
+              <div className="text-sm text-gray-300 space-y-2">
+                <p><span className="text-cyan-200">Check-in when my strain stays high:</span> {optInfo.checkin}</p>
+                <p><span className="text-amber-200">Alert automatically in a crisis:</span> {optInfo.crisis}</p>
+                <p className="text-gray-400">Both are off until you turn them on for a confirmed contact. In a crisis you can always alert all confirmed contacts with one tap.</p>
+              </div>
+              {alerts.length > 0 && (
+                <div className="mt-4">
+                  <div className="text-xs text-gray-400 mb-1">Recently sent</div>
+                  <ul className="space-y-1 text-xs text-gray-300">
+                    {alerts.map((a) => (
+                      <li key={a.id}>
+                        {fmtDate(a.created_at)} · {a.kind === 'strain_checkin' ? 'gentle check-in' : a.kind === 'crisis_auto' ? 'automatic crisis alert' : 'crisis alert (you tapped)'} ·{' '}
+                        {a.recipients.map((r) => `${r.name} (${r.status === 'provider_accepted' ? 'sent' : r.status})`).join(', ')}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </GlassCard>
+          )}
         </div>
       </div>
       <ConfirmDialog

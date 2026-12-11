@@ -1,10 +1,11 @@
 import { API_BASE_URL, ApiError, tokenStore } from './client';
-import type { ChatMessage, Safety } from './types';
+import type { ChatMessage, Safety, WellbeingAlert } from './types';
 
 export interface StreamStart {
   conversation_id: string;
   user_message: ChatMessage;
   safety: Safety | null;
+  crisis_alert?: WellbeingAlert | null;
   context_used: boolean;
 }
 

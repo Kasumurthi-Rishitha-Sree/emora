@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false as sa_false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -210,6 +211,9 @@ class TrustedContact(Base):
     relationship_label: Mapped[str | None] = mapped_column("relationship", String(60), nullable=True)
     priority: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     notify_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # opt-in, per contact: automatic gentle check-in when strain stays high / automatic crisis alert
+    notify_on_strain: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false(), nullable=False)
+    notify_on_crisis: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false(), nullable=False)
     # unverified -> pending (email sent) -> verified
     verification_status: Mapped[str] = mapped_column(String(16), default="unverified", nullable=False)
     verification_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
@@ -219,6 +223,20 @@ class TrustedContact(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     __table_args__ = (UniqueConstraint("user_id", "email", name="uq_contact_user_email"),)
+
+
+class WellbeingAlert(Base):
+    """A message EMORA sent to trusted contacts outside SOS: a gentle strain check-in, or a crisis alert
+    (manual one-tap, or automatic for contacts the user opted in). Stores no message content."""
+
+    __tablename__ = "wellbeing_alerts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = _uid_fk()
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)  # strain_checkin | crisis_manual | crisis_auto
+    status: Mapped[str] = mapped_column(String(24), nullable=False)  # sending | sent | partially_sent | failed
+    recipients: Mapped[list | None] = mapped_column(JSON, nullable=True)  # [{contact_id, name, status, error}]
+    trigger: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # e.g. {"flag": "suicide_plan"} or strain summary
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 class EmergencyEvent(Base):

@@ -1,58 +1,110 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { Camera, CameraOff, CheckCircle2, Mic } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Camera, CameraOff, CheckCircle2, Mic, Pause, Play, Square, Trash2, TrendingDown, TrendingUp, Minus } from 'lucide-react';
 import { assessmentsApi } from '../api';
 import { ApiError, errorMessage } from '../api/client';
-import type { AssessmentSession, ModalityPrediction, ModelStatus, Safety } from '../api/types';
-import { usePcmRecorder } from '../hooks/usePcmRecorder';
+import type { AssessmentSession, ModalityPrediction, ModelStatus, Safety, Strain, WellbeingAlert } from '../api/types';
 import { useCameraFrames } from '../hooks/useCameraFrames';
+import { useSpeechSegments } from '../hooks/useSpeechSegments';
+import type { VoiceState } from '../hooks/useVoiceConversation';
 import { useTheme } from '../context/ThemeContext';
 import { NeonButton } from '../components/NeonButton';
-import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { EmotionRing } from '../components/EmotionRing';
-import { CompanionChat } from '../components/CompanionChat';
-import { CrisisResources, Meter, Notice, Pill, SourceBadge, Unavailable } from '../components/ui';
-import { convertWebmToWav } from '../utils/audioConverter';
+import { CompanionChat, type CompanionControl } from '../components/CompanionChat';
+import { CrisisPanel } from '../components/CrisisPanel';
+import { BreathingPopup } from '../components/BreathingPopup';
+import { Meter, Notice, Pill, SourceBadge, Unavailable } from '../components/ui';
 import { accentHex, borderRgba, emotionColor, glow } from '../utils/theme';
 
-const toWavFile = async (blob: Blob) => {
-  let wav: Blob = blob;
-  if (blob.type.includes('webm') || blob.type.includes('ogg')) wav = await convertWebmToWav(blob);
-  if (!wav.size) throw new Error('No audio was recorded.');
-  return new File([wav], 'recording.wav', { type: 'audio/wav' });
+type Phase = 'idle' | 'starting' | 'running' | 'paused' | 'ending' | 'saving';
+type Models = { face: ModelStatus; voice: ModelStatus; speech: ModelStatus };
+
+const STRAIN_POLL_MS = 8000;
+const BREATHING_COOLDOWN_MS = 10 * 60 * 1000;
+const LEVEL_COLOR: Record<string, string> = { low: '#34d399', moderate: '#fbbf24', high: '#f87171' };
+
+const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+const top = (p: Record<string, number>) => Object.entries(p).reduce((a, b) => (a[1] > b[1] ? a : b))[0];
+
+const StrainGauge = ({ strain }: { strain: Strain | null }) => {
+  if (!strain || strain.status !== 'ok' || strain.score === null) {
+    return (
+      <div className="text-sm text-gray-400">
+        Not enough signal yet. Keep talking{strain?.excluded_modalities?.face ? '' : ' or stay in view of the camera'}; the estimate uses the last 90 seconds.
+      </div>
+    );
+  }
+  const color = LEVEL_COLOR[strain.level || 'low'];
+  const TrendIcon = strain.trend === 'rising' ? TrendingUp : strain.trend === 'falling' ? TrendingDown : Minus;
+  return (
+    <div>
+      <div className="flex items-end gap-3">
+        <div className="text-5xl font-bold" style={{ color }}>{strain.score}</div>
+        <div className="pb-1">
+          <div className="text-sm font-semibold capitalize" style={{ color }}>{strain.level}</div>
+          {strain.trend && (
+            <div className="text-xs text-gray-400 flex items-center gap-1">
+              <TrendIcon size={12} /> {strain.trend}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="h-2 rounded-full bg-slate-800 mt-3 overflow-hidden">
+        <motion.div className="h-full" style={{ background: color }} animate={{ width: `${strain.score}%` }} transition={{ duration: 0.6 }} />
+      </div>
+      <div className="flex flex-wrap gap-1 mt-3">
+        {strain.used_modalities.map((m) => (
+          <Pill key={m} tone="ok">{m}</Pill>
+        ))}
+        {Object.keys(strain.excluded_modalities).map((m) => (
+          <Pill key={m} tone="muted">{m}: not used</Pill>
+        ))}
+      </div>
+    </div>
+  );
 };
 
 export const IntegratedSession = () => {
   const { colors } = useTheme();
   const cardStyle = { borderColor: borderRgba(colors), boxShadow: `0 0 20px ${glow(colors, '0.2')}` };
-  const hover = { boxShadow: `0 0 30px ${glow(colors, '0.3')}` };
+  const accent = accentHex(colors);
 
-  const [safety, setSafety] = useState<Safety | null>(null);
-
-  // ---------------- assessment session ----------------
+  const [models, setModels] = useState<Models | null>(null);
+  const [phase, setPhaseRaw] = useState<Phase>('idle');
+  const phaseRef = useRef<Phase>('idle');
+  const setPhase = (p: Phase) => {
+    phaseRef.current = p;
+    setPhaseRaw(p);
+  };
   const [session, setSession] = useState<AssessmentSession | null>(null);
-  const [models, setModels] = useState<{ face: ModelStatus; voice: ModelStatus; speech: ModelStatus } | null>(null);
-  const [assessError, setAssessError] = useState<string | null>(null);
+  const sessionRef = useRef<AssessmentSession | null>(null);
+  const [cameraWanted, setCameraWanted] = useState(true);
+  const [elapsed, setElapsed] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [safety, setSafety] = useState<Safety | null>(null);
+  const [autoAlert, setAutoAlert] = useState<WellbeingAlert | null>(null);
   const [lastFace, setLastFace] = useState<ModalityPrediction | null>(null);
   const [faceUnavailable, setFaceUnavailable] = useState<string | null>(null);
   const [frames, setFrames] = useState({ sent: 0, usable: 0 });
-  const [audioResult, setAudioResult] = useState<{ voice: ModalityPrediction; speech: ModalityPrediction } | null>(null);
-  const [audioLoading, setAudioLoading] = useState(false);
-  const [completing, setCompleting] = useState(false);
+  const [voiceStats, setVoiceStats] = useState<{ clips: number; last: ModalityPrediction | null }>({ clips: 0, last: null });
+  const [textStats, setTextStats] = useState<{ count: number; last: ModalityPrediction | null }>({ count: 0, last: null });
+  const [strain, setStrain] = useState<Strain | null>(null);
+  const [breathing, setBreathing] = useState<{ open: boolean; reason?: string }>({ open: false });
+  const lastBreathingRef = useRef(0);
   const [result, setResult] = useState<AssessmentSession | null>(null);
-  const sessionRef = useRef<AssessmentSession | null>(null);
-  const emotionRecorder = usePcmRecorder();
-  const lastEmotionBlobRef = useRef<Blob | null>(null);
+  const [voiceState, setVoiceState] = useState<VoiceState>('off');
+  const chatCtl = useRef<CompanionControl | null>(null);
+  const uploadChain = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     assessmentsApi.models().then(setModels).catch(() => undefined);
   }, []);
 
+  // ---------------- face ----------------
   const onFrame = useCallback(async (blob: Blob) => {
     const s = sessionRef.current;
-    if (!s) return;
+    if (!s || phaseRef.current !== 'running') return;
     try {
       const r = await assessmentsApi.frame(s.id, blob);
       if (r.status === 'unavailable') {
@@ -63,113 +115,272 @@ export const IntegratedSession = () => {
       setLastFace(p);
       setFrames((f) => ({ sent: f.sent + 1, usable: f.usable + (p.status === 'ok' ? 1 : 0) }));
     } catch (err) {
-      if (err instanceof ApiError && err.status === 429) return; // frame throttle; next frame will go through
-      setAssessError(errorMessage(err));
+      if (err instanceof ApiError && (err.status === 429 || err.status === 409)) return;
+      setError(errorMessage(err));
     }
   }, []);
+  const camera = useCameraFrames(onFrame, 2000);
+  const faceAvailable = models ? models.face.available : true;
 
-  const camera = useCameraFrames(onFrame);
+  // ---------------- voice emotion from the same speech ----------------
+  const voiceModelOn = !!models?.voice.available;
+  const onSegment = useCallback((wav: Blob) => {
+    const s = sessionRef.current;
+    if (!s || phaseRef.current !== 'running') return;
+    uploadChain.current = uploadChain.current.then(async () => {
+      try {
+        const r = await assessmentsApi.audio(s.id, new File([wav], 'segment.wav', { type: 'audio/wav' }), { transcribe: false });
+        setVoiceStats((v) => ({ clips: v.clips + 1, last: r.voice }));
+      } catch (err) {
+        if (!(err instanceof ApiError && (err.status === 429 || err.status === 409))) setError(errorMessage(err));
+      }
+    });
+  }, []);
+  const segments = useSpeechSegments({
+    onSegment,
+    // only while EMORA is listening (never while it is speaking, so its own voice is not scored)
+    allowed: () => {
+      if (phaseRef.current !== 'running') return false;
+      const vs = chatCtl.current?.voiceState() ?? 'off';
+      return vs === 'listening' || (vs === 'off' && !window.speechSynthesis?.speaking);
+    },
+  });
 
-  const ensureSession = async () => {
-    if (sessionRef.current && sessionRef.current.status === 'active') return sessionRef.current;
-    const s = await assessmentsApi.start();
-    sessionRef.current = s;
-    setSession(s);
-    if (s.models) setModels(s.models);
-    setResult(null);
-    setLastFace(null);
-    setFrames({ sent: 0, usable: 0 });
-    setAudioResult(null);
-    setFaceUnavailable(null);
-    return s;
+  // ---------------- speech text emotion ----------------
+  const onUserMessage = useCallback((text: string) => {
+    const s = sessionRef.current;
+    if (!s || phaseRef.current !== 'running') return;
+    assessmentsApi
+      .text(s.id, text)
+      .then((r) => {
+        setTextStats((t) => ({ count: t.count + 1, last: r.text }));
+        if (r.crisis_alert) setAutoAlert(r.crisis_alert);
+      })
+      .catch(() => undefined); // the chat itself still works; this only adds a signal
+  }, []);
+
+  // ---------------- controls ----------------
+  const startInputs = async () => {
+    if (cameraWanted && faceAvailable) await camera.start();
+    await chatCtl.current?.startVoice();
+    if (voiceModelOn) await segments.start();
+  };
+  const stopInputs = () => {
+    camera.stop();
+    chatCtl.current?.stopVoice();
+    segments.stop();
   };
 
-  const startFace = async () => {
-    setAssessError(null);
+  const startSession = async () => {
+    setError(null);
+    setResult(null);
+    setPhase('starting');
     try {
-      await ensureSession();
-      await camera.start();
+      const s = await assessmentsApi.start();
+      sessionRef.current = s;
+      setSession(s);
+      if (s.models) setModels(s.models);
+      setFrames({ sent: 0, usable: 0 });
+      setLastFace(null);
+      setVoiceStats({ clips: 0, last: null });
+      setTextStats({ count: 0, last: null });
+      setStrain(null);
+      setElapsed(0);
+      setPhase('running');
+      await startInputs();
     } catch (err) {
-      setAssessError(errorMessage(err));
+      setPhase('idle');
+      setError(errorMessage(err));
     }
   };
 
-  useEffect(() => {
-    const b = emotionRecorder.audioBlob;
-    if (!b || emotionRecorder.isRecording || b === lastEmotionBlobRef.current) return;
-    lastEmotionBlobRef.current = b;
-    (async () => {
-      setAudioLoading(true);
-      setAssessError(null);
-      try {
-        const s = await ensureSession();
-        const r = await assessmentsApi.audio(s.id, await toWavFile(b));
-        setAudioResult(r);
-        if (r.safety) setSafety(r.safety);
-      } catch (err) {
-        setAssessError(errorMessage(err));
-      } finally {
-        setAudioLoading(false);
-        emotionRecorder.reset();
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [emotionRecorder.audioBlob, emotionRecorder.isRecording]);
+  const pause = () => {
+    stopInputs();
+    setPhase('paused');
+  };
+  const resume = async () => {
+    setPhase('running');
+    await startInputs();
+  };
+  const end = () => {
+    stopInputs();
+    setPhase('ending');
+  };
 
-  const finish = async () => {
+  const toggleCamera = async () => {
+    const next = !cameraWanted;
+    setCameraWanted(next);
+    if (phaseRef.current !== 'running') return;
+    if (next && faceAvailable) await camera.start();
+    else camera.stop();
+  };
+
+  const save = async () => {
     const s = sessionRef.current;
     if (!s) return;
-    camera.stop();
-    setCompleting(true);
+    setPhase('saving');
     try {
       const done = await assessmentsApi.complete(s.id);
       setResult(done);
       sessionRef.current = null;
       setSession(null);
+      setPhase('idle');
     } catch (err) {
-      setAssessError(errorMessage(err));
-    } finally {
-      setCompleting(false);
+      setError(errorMessage(err));
+      setPhase('ending');
     }
   };
+  const discard = async () => {
+    const s = sessionRef.current;
+    if (!s) return;
+    try {
+      await assessmentsApi.discard(s.id);
+    } catch (err) {
+      setError(errorMessage(err));
+      return;
+    }
+    sessionRef.current = null;
+    setSession(null);
+    setStrain(null);
+    setPhase('idle');
+  };
+
+  // timer
+  useEffect(() => {
+    if (phase !== 'running') return;
+    const t = setInterval(() => setElapsed((e) => e + 1), 1000);
+    return () => clearInterval(t);
+  }, [phase]);
+
+  // live strain + breathing pop-up
+  useEffect(() => {
+    if (phase !== 'running' || !session) return;
+    const poll = async () => {
+      try {
+        const st = await assessmentsApi.strain(session.id);
+        setStrain(st);
+        const rising = st.trend === 'rising' && st.level !== 'low';
+        if (st.status === 'ok' && (st.level === 'high' || rising) && Date.now() - lastBreathingRef.current > BREATHING_COOLDOWN_MS) {
+          lastBreathingRef.current = Date.now();
+          setBreathing({ open: true, reason: st.level === 'high' ? 'Your strain estimate is high right now.' : 'Your strain estimate is rising.' });
+        }
+      } catch {
+        /* next poll */
+      }
+    };
+    const t = setInterval(poll, STRAIN_POLL_MS);
+    void poll();
+    return () => clearInterval(t);
+  }, [phase, session]);
 
   const faceProbs = lastFace?.status === 'ok' ? lastFace.probabilities : null;
-  const dominant = faceProbs ? Object.entries(faceProbs).reduce((a, b) => (a[1] > b[1] ? a : b))[0] : null;
-  const faceModel = models?.face;
+  const running = phase === 'running';
+  const active = phase === 'running' || phase === 'paused' || phase === 'ending' || phase === 'saving';
+  const crisis = safety && (safety.crisis || safety.flag === 'immediate_danger');
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-900 via-slate-950 to-black p-4">
+      <BreathingPopup open={breathing.open} reason={breathing.reason} onClose={() => setBreathing({ open: false })} />
       <div className="container mx-auto max-w-7xl">
-        {safety && (
+        {crisis && safety && (
           <div className="mb-6">
-            <CrisisResources resources={safety.resources} message={safety.message} />
-            <Link to="/sos" className="inline-block mt-2 text-sm text-red-300 underline">Open SOS to alert your trusted contacts</Link>
+            <CrisisPanel safety={safety} autoAlert={autoAlert} />
           </div>
         )}
+
+        {/* ---------- one-click controls ---------- */}
+        <div className="mb-6 bg-slate-900/60 backdrop-blur-md border rounded-2xl p-4 flex flex-wrap items-center gap-3" style={cardStyle}>
+          <div className="mr-auto">
+            <h1 className="text-2xl font-bold" style={{ color: accent }}>Live session</h1>
+            <p className="text-xs text-gray-400">
+              {active
+                ? `${phase === 'running' ? 'Recording' : phase === 'paused' ? 'Paused' : 'Ending'} · ${fmtTime(elapsed)}${!cameraWanted ? ' · camera off (public mode)' : ''}`
+                : 'One click starts the camera, the microphone and the hands-free chat together.'}
+            </p>
+          </div>
+          {!active && (
+            <NeonButton onClick={startSession} disabled={phase === 'starting'} className="px-6">
+              <Play className="inline mr-2" size={18} /> {phase === 'starting' ? 'Starting…' : 'Start session'}
+            </NeonButton>
+          )}
+          {active && (
+            <>
+              {running ? (
+                <NeonButton onClick={pause}>
+                  <Pause className="inline mr-2" size={18} /> Pause
+                </NeonButton>
+              ) : phase === 'paused' ? (
+                <NeonButton onClick={resume}>
+                  <Play className="inline mr-2" size={18} /> Resume
+                </NeonButton>
+              ) : null}
+              <button onClick={end} disabled={phase === 'ending' || phase === 'saving'} className="px-4 py-2 rounded-lg border border-red-500/60 text-red-300 hover:bg-red-500/10 disabled:opacity-50">
+                <Square className="inline mr-2" size={16} /> End session
+              </button>
+            </>
+          )}
+          <button
+            onClick={toggleCamera}
+            aria-pressed={!cameraWanted}
+            title="Turn the camera off when you are in public; the estimate then uses voice and speech only"
+            className={`px-4 py-2 rounded-lg border text-sm ${cameraWanted ? 'border-slate-600 text-gray-300 hover:bg-slate-800' : 'border-amber-400/60 text-amber-200 bg-amber-500/10'}`}
+          >
+            {cameraWanted ? <Camera className="inline mr-2" size={16} /> : <CameraOff className="inline mr-2" size={16} />}
+            {cameraWanted ? 'Camera on' : 'Camera off (public)'}
+          </button>
+        </div>
+
+        {/* ---------- end: save or discard ---------- */}
+        <AnimatePresence>
+          {(phase === 'ending' || phase === 'saving') && (
+            <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mb-6 rounded-2xl border border-cyan-400/40 bg-slate-900/80 p-5">
+              <h2 className="text-lg font-semibold text-white mb-1">Save this session?</h2>
+              <p className="text-sm text-gray-400 mb-4">
+                {fmtTime(elapsed)} · {frames.usable} usable camera frames · {voiceStats.clips} voice clips · {textStats.count} things you said.
+                Saving keeps the combined result and strain estimate in your history. Discarding deletes everything recorded in this session.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <NeonButton onClick={save} disabled={phase === 'saving'}>
+                  <CheckCircle2 className="inline mr-2" size={18} /> {phase === 'saving' ? 'Saving…' : 'Save'}
+                </NeonButton>
+                <button onClick={discard} disabled={phase === 'saving'} className="px-4 py-2 rounded-lg border border-slate-600 text-gray-300 hover:bg-slate-800">
+                  <Trash2 className="inline mr-2" size={16} /> Discard
+                </button>
+                <button onClick={resume} disabled={phase === 'saving'} className="px-4 py-2 rounded-lg text-gray-400 hover:text-white">
+                  Keep going
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {error && (
+          <div className="mb-4">
+            <ErrorDisplay message={error} onRetry={() => setError(null)} />
+          </div>
+        )}
+
         <div className="grid lg:grid-cols-3 gap-6">
           {/* ---------- companion ---------- */}
-          <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} className="bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6 transition-all duration-300" style={cardStyle} whileHover={hover}>
-            <CompanionChat onSafety={setSafety} speechToTextAvailable={models?.speech.available} />
-          </motion.div>
+          <div className="bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6" style={cardStyle}>
+            <CompanionChat
+              onSafety={setSafety}
+              speechToTextAvailable={models?.speech.available}
+              onUserMessage={onUserMessage}
+              onCrisisAlert={setAutoAlert}
+              onVoiceState={setVoiceState}
+              controlRef={chatCtl}
+            />
+          </div>
 
           {/* ---------- face ---------- */}
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6 transition-all duration-300" style={cardStyle} whileHover={hover}>
-            <h2 className="text-2xl font-bold mb-4" style={{ color: accentHex(colors) }}>Live Face Analysis</h2>
-            {faceModel && !faceModel.available ? (
-              <Unavailable title="Facial-expression model not available" message={faceModel.message} />
-            ) : (
-              <NeonButton onClick={camera.state === 'on' ? camera.stop : startFace} disabled={camera.state === 'starting'} active={camera.state === 'on'} className="w-full mb-4">
-                {camera.state === 'on' ? (
-                  <>
-                    <CameraOff className="inline mr-2" size={18} /> Pause camera
-                  </>
-                ) : (
-                  <>
-                    <Camera className="inline mr-2" size={18} /> {session ? 'Resume camera' : 'Start face analysis'}
-                  </>
-                )}
-              </NeonButton>
-            )}
+          <div className="bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6" style={cardStyle}>
+            <h2 className="text-xl font-bold mb-3" style={{ color: accent }}>Face</h2>
+            {models && !models.face.available ? (
+              <Unavailable title="Facial-expression model not available" message={models.face.message} />
+            ) : !cameraWanted ? (
+              <Unavailable title="Camera off (public mode)" message="Your face is not analysed. The strain estimate uses your voice and what you say." />
+            ) : null}
             {camera.error && <Notice tone="warn">{camera.error}</Notice>}
             {faceUnavailable && <Notice tone="warn">{faceUnavailable}</Notice>}
             <video ref={camera.videoRef} muted playsInline className={`w-full rounded-lg border border-slate-700 mb-3 -scale-x-100 ${camera.state === 'on' ? '' : 'hidden'}`} />
@@ -179,123 +390,106 @@ export const IntegratedSession = () => {
                 {lastFace && lastFace.status !== 'ok' && <span className="text-amber-300"> · {lastFace.message}</span>}
               </div>
             )}
-            {faceProbs && (
-              <>
-                <EmotionRing emotions={faceProbs} />
-                {dominant && (
-                  <div className="mb-2 p-4 bg-slate-800/50 rounded-lg border text-center" style={{ borderColor: borderRgba(colors) }}>
-                    <div className="text-sm text-gray-400 mb-1">Most visible expression</div>
-                    <div className="text-2xl font-bold capitalize" style={{ color: emotionColor(dominant) }}>
-                      {dominant}
-                    </div>
-                    <div className="text-sm text-gray-400 mt-1">{Math.round((faceProbs[dominant] || 0) * 100)}%</div>
-                  </div>
-                )}
-                <p className="text-xs text-gray-500 text-center">Facial expressions are not always how you feel inside.</p>
-              </>
-            )}
-            {camera.state !== 'on' && !faceProbs && !(faceModel && !faceModel.available) && (
-              <div className="text-center text-gray-500 py-12">
-                <Camera size={48} className="mx-auto mb-4 opacity-50" />
-                <p className="text-sm">Your camera stays in your browser; only single frames are analysed and are not stored as images.</p>
+            {faceProbs && cameraWanted && <EmotionRing emotions={faceProbs} />}
+            {camera.state !== 'on' && cameraWanted && faceAvailable && (
+              <div className="text-center text-gray-500 py-10">
+                <Camera size={44} className="mx-auto mb-3 opacity-50" />
+                <p className="text-sm">The camera starts with the session. Frames are analysed once and never stored as images.</p>
               </div>
             )}
-          </motion.div>
-
-          {/* ---------- voice ---------- */}
-          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6 transition-all duration-300" style={cardStyle} whileHover={hover}>
-            <h2 className="text-2xl font-bold mb-4" style={{ color: accentHex(colors) }}>Voice Sample</h2>
-            {models && !models.voice.available && (
-              <div className="mb-4">
-                <Unavailable title="Voice emotion model not available" message="Recordings are still transcribed (if speech-to-text is available), but no voice emotion is predicted." />
-              </div>
-            )}
-            {models && models.voice.available && (
-              <p className="mb-4 text-xs text-gray-400">
-                Voice emotion is an estimate (about 58% accurate on unseen speakers in testing, with acted studio speech;
-                everyday microphones may do worse). Speak naturally for a few seconds in a quiet room.
-              </p>
-            )}
-            <NeonButton
-              onClick={emotionRecorder.isRecording ? emotionRecorder.stopRecording : () => emotionRecorder.startRecording(10000)}
-              active={emotionRecorder.isRecording}
-              disabled={audioLoading}
-              className="w-full mb-4"
-            >
-              <Mic className="inline mr-2" size={18} />
-              {emotionRecorder.isRecording ? 'Stop recording' : 'Record a voice sample (10 s)'}
-            </NeonButton>
-            {audioLoading && <LoadingSpinner />}
-            {emotionRecorder.error && <ErrorDisplay message={emotionRecorder.error} onRetry={() => emotionRecorder.reset()} />}
-            {audioResult && (
-              <div className="space-y-3 text-sm">
-                <div>
-                  <div className="text-gray-400 mb-1">Voice emotion</div>
-                  {audioResult.voice.status === 'ok' && audioResult.voice.probabilities ? (
-                    Object.entries(audioResult.voice.probabilities).map(([k, v]) => <Meter key={k} label={k} value={v} color={emotionColor(k)} />)
-                  ) : (
-                    <Pill tone="muted">{audioResult.voice.message || audioResult.voice.status}</Pill>
-                  )}
-                </div>
-                <div>
-                  <div className="text-gray-400 mb-1">What you said</div>
-                  {audioResult.speech.status === 'ok' ? (
-                    <p className="text-gray-200 italic">“{audioResult.speech.transcript}”</p>
-                  ) : (
-                    <Pill tone={audioResult.speech.status === 'error' ? 'bad' : 'muted'}>{audioResult.speech.message || audioResult.speech.status}</Pill>
-                  )}
-                </div>
-              </div>
-            )}
-            {!audioResult && !audioLoading && (
-              <div className="text-center text-gray-500 py-8">
-                <Mic size={48} className="mx-auto mb-4 opacity-50" />
-                <p className="text-sm">Record a short sample to add speech to this assessment.</p>
-              </div>
-            )}
-          </motion.div>
-        </div>
-
-        {/* ---------- consolidated result ---------- */}
-        <div className="mt-6 bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6" style={cardStyle}>
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-            <h2 className="text-xl font-bold" style={{ color: accentHex(colors) }}>Assessment</h2>
-            <div className="flex items-center gap-2">
-              {session && <Pill tone="info">in progress · {frames.usable} usable frames{audioResult ? ' · voice sample added' : ''}</Pill>}
-              <NeonButton onClick={finish} disabled={!session || completing}>
-                <CheckCircle2 className="inline mr-2" size={18} />
-                {completing ? 'Saving…' : 'Finish & save'}
-              </NeonButton>
-            </div>
           </div>
-          {assessError && <ErrorDisplay message={assessError} onRetry={() => setAssessError(null)} />}
-          {!session && !result && <p className="text-sm text-gray-400">Start the camera and/or record a voice sample, then finish to save a combined result. Any modality you skip is simply marked as missing.</p>}
-          {result?.consolidated && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap gap-2 items-center">
-                <SourceBadge kind="rules" />
-                {result.consolidated.available_modalities.map((m) => (
-                  <Pill key={m} tone="ok">{m}: available</Pill>
-                ))}
-                {result.consolidated.missing_modalities.map((m) => (
-                  <Pill key={m} tone="muted">{m}: missing</Pill>
-                ))}
-                <Pill tone={result.consolidated.fusion.overall_reliability === 'high' ? 'ok' : result.consolidated.fusion.overall_reliability === 'medium' ? 'info' : 'warn'}>
-                  reliability: {result.consolidated.fusion.overall_reliability}
-                </Pill>
+
+          {/* ---------- signals ---------- */}
+          <div className="bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6 space-y-5" style={cardStyle}>
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <h2 className="text-xl font-bold" style={{ color: accent }}>Emotional strain</h2>
+                <Pill tone="info">estimate</Pill>
               </div>
-              <p className="text-gray-200">{result.consolidated.summary}</p>
-              {result.consolidated.fusion.probabilities && (
-                <div className="grid sm:grid-cols-5 gap-3">
-                  {Object.entries(result.consolidated.fusion.probabilities).map(([k, v]) => (
+              {active ? <StrainGauge strain={strain} /> : <p className="text-sm text-gray-400">Shown live once the session starts.</p>}
+              <p className="text-[11px] text-gray-500 mt-2">
+                From facial, voice and speech emotion signals. Not a medical or psychological measure of stress.
+              </p>
+            </div>
+
+            <div>
+              <div className="flex items-center gap-2 text-gray-300 text-sm font-semibold mb-2">
+                <Mic size={16} /> Voice emotion
+                {running && voiceModelOn && segments.active && (
+                  <span className="inline-block h-2 rounded bg-cyan-400/80 transition-all" style={{ width: `${8 + segments.level * 60}px` }} aria-hidden />
+                )}
+              </div>
+              {models && !models.voice.available ? (
+                <Unavailable title="Voice emotion model not available" message="The chat still works; no voice emotion is predicted." />
+              ) : voiceStats.last?.status === 'ok' && voiceStats.last.probabilities ? (
+                <>
+                  {Object.entries(voiceStats.last.probabilities).map(([k, v]) => (
                     <Meter key={k} label={k} value={v} color={emotionColor(k)} />
                   ))}
-                </div>
+                  <p className="text-[11px] text-gray-500 mt-1">From your last spoken sentence · {voiceStats.clips} clips so far. About 58% accurate on unseen speakers in testing.</p>
+                </>
+              ) : voiceStats.last ? (
+                <Pill tone="muted">{voiceStats.last.message || voiceStats.last.status}</Pill>
+              ) : (
+                <p className="text-xs text-gray-500">
+                  {segments.error ? segments.error : voiceState === 'off' && active ? 'Start talking to EMORA to add your voice.' : 'Measured from what you say to EMORA (sentences over 1.5 s).'}
+                </p>
               )}
-              <p className="text-xs text-gray-500">{result.consolidated.disclaimer}</p>
             </div>
-          )}
+
+            <div>
+              <div className="text-gray-300 text-sm font-semibold mb-2">What you said</div>
+              {textStats.last?.status === 'ok' && textStats.last.probabilities ? (
+                <div className="text-xs text-gray-400">
+                  Last sentence leaned <span className="font-semibold capitalize" style={{ color: emotionColor(top(textStats.last.probabilities)) }}>{top(textStats.last.probabilities)}</span> · {textStats.count} rated
+                </div>
+              ) : textStats.last ? (
+                <Pill tone="muted">{textStats.last.message || textStats.last.status}</Pill>
+              ) : (
+                <p className="text-xs text-gray-500">Each thing you say or type during the session is rated for emotional tone.</p>
+              )}
+            </div>
+          </div>
         </div>
+
+        {/* ---------- saved result ---------- */}
+        {result?.consolidated && (
+          <div className="mt-6 bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6 space-y-4" style={cardStyle}>
+            <div className="flex flex-wrap gap-2 items-center">
+              <h2 className="text-xl font-bold mr-2" style={{ color: accent }}>Session saved</h2>
+              <SourceBadge kind="rules" />
+              {result.consolidated.available_modalities.map((m) => (
+                <Pill key={m} tone="ok">{m}: available</Pill>
+              ))}
+              {result.consolidated.missing_modalities.map((m) => (
+                <Pill key={m} tone="muted">{m}: missing</Pill>
+              ))}
+            </div>
+            {result.consolidated.strain?.status === 'ok' && (
+              <div className="text-sm text-gray-200">
+                Session strain estimate:{' '}
+                <span className="font-bold" style={{ color: LEVEL_COLOR[result.consolidated.strain.level || 'low'] }}>
+                  {result.consolidated.strain.score} ({result.consolidated.strain.level})
+                </span>
+              </div>
+            )}
+            <p className="text-gray-200">{result.consolidated.summary}</p>
+            {result.consolidated.fusion.probabilities && (
+              <div className="grid sm:grid-cols-5 gap-3">
+                {Object.entries(result.consolidated.fusion.probabilities).map(([k, v]) => (
+                  <Meter key={k} label={k} value={v} color={emotionColor(k)} />
+                ))}
+              </div>
+            )}
+            {result.strain_checkin && (
+              <Notice tone="info">
+                Your strain has been high across several sessions, so as you asked, we sent a gentle check-in to{' '}
+                {result.strain_checkin.recipients.map((r) => r.name).join(', ')}. No scores or details were shared.
+              </Notice>
+            )}
+            <p className="text-xs text-gray-500">{result.consolidated.disclaimer}</p>
+          </div>
+        )}
       </div>
     </div>
   );

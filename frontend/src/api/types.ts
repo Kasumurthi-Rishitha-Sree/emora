@@ -90,9 +90,30 @@ export interface CrisisResource {
 }
 
 export interface Safety {
-  flag: 'self_harm' | 'immediate_danger';
+  flag: 'method_request' | 'suicide_plan' | 'self_harm' | 'immediate_danger';
+  crisis?: boolean;
   message: string;
   resources: CrisisResource[];
+}
+
+export interface WellbeingAlert {
+  id: string;
+  kind: 'strain_checkin' | 'crisis_manual' | 'crisis_auto';
+  status: 'sending' | 'sent' | 'partially_sent' | 'failed' | 'no_contacts';
+  created_at: string;
+  recipients: { name: string; status: string }[];
+}
+
+export interface Strain {
+  status: 'ok' | 'insufficient_data';
+  version: string;
+  score: number | null;
+  level: 'low' | 'moderate' | 'high' | null;
+  trend?: 'rising' | 'falling' | 'steady' | null;
+  used_modalities: string[];
+  excluded_modalities: Record<string, string>;
+  reliability?: string;
+  disclaimer: string;
 }
 
 export interface CheckIn {
@@ -163,6 +184,7 @@ export interface Consolidated {
   available_modalities: string[];
   missing_modalities: string[];
   fusion: Fusion;
+  strain?: Strain;
   summary: string;
   disclaimer: string;
 }
@@ -177,6 +199,7 @@ export interface AssessmentSession {
   audio_results: ModalityPrediction[];
   face_frames: number;
   models?: { face: ModelStatus; voice: ModelStatus; speech: ModelStatus };
+  strain_checkin?: WellbeingAlert | null;
 }
 
 export interface EmotionCount {
@@ -260,6 +283,8 @@ export interface Contact {
   verification_error: string | null;
   verified_at: string | null;
   will_receive_sos: boolean;
+  notify_on_strain: boolean;
+  notify_on_crisis: boolean;
   created_at: string;
 }
 

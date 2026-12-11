@@ -8,7 +8,7 @@ import { useCallback, useRef, useState } from 'react';
  * of accuracy, so this path avoids MediaRecorder entirely. Browser noise suppression, echo
  * cancellation and auto-gain are switched off for the same reason (they reshape the voice).
  */
-const encodeWav = (chunks: Float32Array[], sampleRate: number): Blob => {
+export const encodeWav = (chunks: Float32Array[], sampleRate: number): Blob => {
   const length = chunks.reduce((n, c) => n + c.length, 0);
   const buffer = new ArrayBuffer(44 + length * 2);
   const view = new DataView(buffer);
