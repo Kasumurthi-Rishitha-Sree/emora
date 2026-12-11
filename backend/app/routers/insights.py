@@ -58,7 +58,7 @@ def ai_summary(days: int = Query(30, ge=1, le=365), user: User = Depends(get_cur
 
 class InterventionIn(BaseModel):
     activity_id: str
-    action: Literal["started", "completed", "dismissed", "snoozed"]
+    action: Literal["started", "completed", "dismissed", "snoozed", "helped", "not_helpful"]
     source: Literal["nudge", "wellness", "chat", "dashboard"] = "wellness"
     reason: str | None = Field(None, max_length=300)
     snooze_minutes: int | None = Field(None, ge=5, le=24 * 60)

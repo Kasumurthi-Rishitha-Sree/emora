@@ -4,9 +4,10 @@
    strain estimate has stayed high across several sessions on different days. Never includes
    scores or any content.
 2. Crisis alert:
-   - manual: the user taps "Let my trusted contacts know" (all verified, enabled contacts);
-   - automatic: when the chat or a live session detects suicide/self-harm language, but only to
-     contacts the user opted in for crisis alerts.
+   - automatic (no tap needed): when the chat or a live session detects suicide/self-harm language,
+     every confirmed contact is emailed at once, unless the user turned "crisis alerts" off for
+     that contact; at most once per hour;
+   - manual: the user taps "Let my trusted contacts know" (all confirmed, enabled contacts).
    Never includes what the user wrote.
 
 All are rate-limited, logged in wellbeing_alerts, and reported back to the user.
@@ -36,7 +37,7 @@ CHECKIN_MIN_SESSIONS = 3
 CHECKIN_MIN_DAYS = 2
 CHECKIN_COOLDOWN = timedelta(days=3)
 CRISIS_MANUAL_COOLDOWN = timedelta(minutes=10)
-CRISIS_AUTO_COOLDOWN = timedelta(hours=6)
+CRISIS_AUTO_COOLDOWN = timedelta(hours=1)
 RETRY_DELAYS = (2, 5)
 
 
@@ -71,7 +72,7 @@ def compose(kind: str, user: User, contact_name: str) -> tuple[str, str]:
             f"- EMORA (you received this because {name} added you as a trusted contact and turned on "
             f"check-in messages for you)"))
     how = ("because they tapped \"let my trusted contacts know\"" if kind == "crisis_manual"
-           else "because they asked EMORA to alert you automatically if they seem to be in crisis")
+           else "automatically, because something they told EMORA suggests they may be at risk of harming themselves")
     return (f"{name} may need you right now", (
         f"Hi {contact_name},\n\n"
         f"{name} may be going through a very hard time right now and could really use someone. "
@@ -149,7 +150,7 @@ def crisis_manual(db: Session, user: User) -> WellbeingAlert:
 
 
 def maybe_crisis_auto(db: Session, user: User, flag: str, source: str) -> WellbeingAlert | None:
-    """Automatic crisis alert, only to opted-in contacts, at most once per 6 hours."""
+    """Automatic crisis alert to every confirmed contact with crisis alerts on, at most once per hour."""
     from app.services.safety import CRISIS_FLAGS
 
     if flag not in CRISIS_FLAGS:
@@ -186,5 +187,5 @@ def maybe_strain_checkin(db: Session, user: User) -> WellbeingAlert | None:
 def settings_summary() -> dict:
     return {"strain_high": HIGH, "checkin_min_sessions": CHECKIN_MIN_SESSIONS, "checkin_min_days": CHECKIN_MIN_DAYS,
             "checkin_window_days": CHECKIN_WINDOW.days, "checkin_cooldown_days": CHECKIN_COOLDOWN.days,
-            "crisis_auto_cooldown_hours": int(CRISIS_AUTO_COOLDOWN.total_seconds() // 3600),
+            "crisis_auto_cooldown_minutes": int(CRISIS_AUTO_COOLDOWN.total_seconds() // 60),
             "email_configured": get_email_provider().configured}

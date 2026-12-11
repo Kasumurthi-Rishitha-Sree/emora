@@ -316,6 +316,11 @@ def insights(page):
     with open(path, "rb") as f:
         data = f.read()
     assert data.startswith(b"%PDF") and len(data) > 1500, len(data)
+    # line trends per day + timestamped emotion timeline
+    expect(page.get_by_text("Emotion trends by day")).to_be_visible()
+    expect(page.get_by_test_id("emotion-trends").locator(".recharts-legend-item-text", has_text="anxious")).to_be_visible()
+    expect(page.get_by_role("cell", name=re.compile(r"\d{1,2}:\d\d (AM|PM)")).first).to_be_visible()
+    expect(page.get_by_role("cell", name="Check-in").first).to_be_visible()
     shot(page, "07-insights")
 
 
@@ -328,9 +333,34 @@ def wellness(page):
         dialog.get_by_role("button", name="Next").click()
     dialog.get_by_role("button", name="Finish").click()
     expect(dialog.get_by_text("Marked as completed.")).to_be_visible()
+    dialog.get_by_role("button", name="Yes, it helped").click()
+    expect(dialog.get_by_text(re.compile("suggest this more often"))).to_be_visible()
     dialog.get_by_role("button", name="Close", exact=True).last.click()
-    expect(page.get_by_text(re.compile("completed ·"))).to_be_visible(timeout=10000)
+    expect(page.get_by_text(re.compile("helped ·"))).to_be_visible(timeout=10000)
+    # personal suggestions explain why they work, with real references
+    page.evaluate("""() => [...document.querySelectorAll('button')]
+        .filter(b => b.textContent.trim() === 'Why this works').forEach(b => b.click())""")
+    expect(page.locator('a[href^="https://doi.org/10."]').first).to_be_visible()
+    expect(page.get_by_text(re.compile(r"\(\d{4}\)\.")).first).to_be_visible()  # citations with a year
     shot(page, "08-wellness")
+
+
+@step("A10 dashboard report: week PDF with charts downloads")
+def dashboard_report(page):
+    page.goto(f"{APP}/dashboard")
+    page.get_by_label("Report period").select_option("week")
+    with page.expect_download() as dl:
+        page.get_by_role("button", name="Download report (PDF)").click()
+    assert dl.value.suggested_filename.startswith("EMORA-report-week-")
+    with open(dl.value.path(), "rb") as f:
+        data = f.read()
+    assert data.startswith(b"%PDF") and len(data) > 3000, len(data)
+    with page.expect_download() as dl2:
+        page.get_by_label("Report period").select_option("all")
+        page.get_by_role("button", name="Download report (PDF)").click()
+    with open(dl2.value.path(), "rb") as f:
+        assert f.read().startswith(b"%PDF")
+    shot(page, "13-dashboard-report")
 
 
 @step("C1 trusted contact gets a real verification email and confirms")
@@ -353,32 +383,22 @@ def contacts(page):
     shot(page, "09-contacts")
 
 
-@step("C4 crisis: one-tap alert and opt-in automatic alert email contacts, sharing nothing written")
+@step("C4 crisis language emails the confirmed contact at once (no tap), sharing nothing written")
 def crisis_alerts(page):
     page.goto(f"{APP}/session")
     page.get_by_role("button", name="New conversation").click()
     before = smtp_log().count("may need you right now")
-    page.get_by_label("Message").fill("I really want to die tonight")
+    page.get_by_label("Message").fill("I have been planning to end my life for weeks")
     page.get_by_label("Message").press("Enter")
-    page.get_by_role("button", name="Let my trusted contacts know").click()
-    expect(page.get_by_text(re.compile("We emailed Ravi asking them to reach out"))).to_be_visible(timeout=15000)
+    expect(page.get_by_text(re.compile("We have emailed Ravi, asking them to reach out"))).to_be_visible(timeout=20000)
+    expect(page.get_by_role("button", name="Let my trusted contacts know")).to_have_count(0)
     time.sleep(1.5)
     log = smtp_log()
     assert log.count("may need you right now") == before + 1
-    assert "want to die tonight" not in log
-    # opt in to automatic crisis alerts, then crisis language alerts Ravi without any tap
-    page.goto(f"{APP}/contacts")
-    page.get_by_label("Alert automatically in a crisis").click()
-    expect(page.get_by_label("Alert automatically in a crisis")).to_be_checked(timeout=10000)
-    page.goto(f"{APP}/session")
-    page.get_by_label("Message").fill("I have been planning to end my life for weeks")
-    page.get_by_label("Message").press("Enter")
-    expect(page.get_by_text(re.compile("As you asked, we emailed Ravi"))).to_be_visible(timeout=20000)
-    time.sleep(1.5)
-    assert smtp_log().count("may need you right now") == before + 2
-    assert "planning to end my life" not in smtp_log()
+    assert "planning to end my life" not in log
     page.goto(f"{APP}/contacts")
     expect(page.get_by_text(re.compile("automatic crisis alert"))).to_be_visible(timeout=10000)
+    expect(page.get_by_label("Crisis alerts (sent automatically)")).to_be_checked()
     shot(page, "09b-contacts-alerts")
 
 
@@ -487,7 +507,7 @@ if __name__ == "__main__":
         TOKEN[0] = page.evaluate("localStorage.getItem('emora_token')") or ""
         for fn in (checkin, journal, reflect, correct, gemini_down_journal, chat, crisis, method_request, chat_history,
                    voice_chat, chat_down, assessment, session_discard,
-                   insights, wellness, contacts, crisis_alerts, sos, sos_idem, sos_email_down, isolation, logout):
+                   insights, wellness, dashboard_report, contacts, crisis_alerts, sos, sos_idem, sos_email_down, isolation, logout):
             fn(page)
         browser.close()
     failed = [r for r in RESULTS if not r[1]]

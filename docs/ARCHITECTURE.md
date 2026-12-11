@@ -113,7 +113,7 @@ users ─┬─< journal_entries ─< journal_analyses ─< emotion_corrections
 **Safety**: a phrase screen (`services/safety.py`, English + common Hinglish) flags, most serious first: `method_request` (asking about pills, poison, hanging, lethal doses…), `suicide_plan` (planning, notes, goodbyes, "for weeks"), `self_harm`, `immediate_danger`. It runs on chat, journal, transcripts and live-session speech.
 * Helplines (112, Tele-MANAS 14416) appear at once with call buttons and a one-tap **"Let my trusted contacts know"** (all confirmed contacts, at most once per 10 min).
 * `method_request` is **never sent to Gemini**: a fixed caring reply is used, so EMORA cannot give method, dose or means information. The companion prompt also forbids it for every other message.
-* Automatic crisis alert only to contacts the user opted in (`notify_on_crisis`), at most once per 6 h. Emails never include what the user wrote. SOS is never activated automatically.
+* **Automatic crisis alert, no tap needed**: every confirmed contact is emailed at once ("may need you right now", call/112/Tele-MANAS guidance), unless the user turned crisis alerts off for that contact (`notify_on_crisis`, on by default; contacts are told about this when they agree to be a trusted contact). At most once per hour. The companion is told truthfully who was emailed. Emails never include what the user wrote. SOS (with location) is still never activated automatically.
 
 **Live session (one click)**: Start turns on the camera (unless "Camera off (public)"), the hands-free chat and voice capture together; Pause/Resume; End → Save or Discard (Discard deletes the session and everything recorded in it). Inputs per modality:
 * face: one browser frame every 2 s → `/face-frame`;
@@ -121,6 +121,12 @@ users ─┬─< journal_entries ─< journal_analyses ─< emotion_corrections
 * text: each message the person says or types → `/text` → Gemini rates its tone on the five shared labels (`text-emotion-v1`; failures are stored as errors, never as neutral).
 
 **Emotional strain estimate (`strain-estimate-v1`, `services/strain.py`)**: 100 × Σ weight × fused probability, weights fear 1.0, sad 0.9, angry 0.8, neutral 0.15, happy 0, using the same reliability-aware fusion. Live value = last 90 s; trend vs the 90 s before (±10 points). Levels: <35 low, 35–59 moderate, ≥60 high. It is **labelled an estimate, not a stress measurement** (no model was trained on stress labels) and is separate from Stress Evaluator V2. A floating breathing guide (top right) opens when strain is high or rising (at most every 10 min).
+
+**Insights**: besides the existing charts, `emotion_lines` (count of each of the 6 most frequent emotions per local day, from check-ins, journal reflections and saved live sessions), `strain_by_day`, and `events` (a timestamped list in the user's time zone). Ranges 7/30/90/365 days.
+
+**PDF report (`services/report_periods.py`)**: `GET /api/reports/pdf?period=all|day|week|month|year` (Dashboard → "Your report"). Cover page with an at-a-glance table, then one section per period: plain-language highlights, feelings bar chart, pleasant-vs-difficult pie, per-day (per-month for the year) trend lines, strain line, and a timestamped list of moments. The older `?days=N` report still works.
+
+**Adaptive wellness suggestions (`services/recommendations.py`, `services/wellness_catalog.py`)**: 16 activities. Ranking uses the last 7 days of feelings with a 24 h half-life (check-ins strongest, journal by trust level, live-session expressions, high strain counts as "stressed"), then the person's own history over 60 days: "Did this help? Yes" raises an activity (up to +150%), "Not really" lowers it, repeated dismissals sink it, and doing it today halves it for variety. With no recent signal, things that helped before come first. Every activity has a plain "why it works" note and references (papers with DOI links, books, a WHO report), each checked against PubMed or the publisher.
 
 **Strain check-in (`services/wellbeing.py`)**: after a saved session, if strain was ≥60 in at least 3 saved sessions on at least 2 days within 7 days, contacts the user opted in (`notify_on_strain`) get a gentle "please check in" email, at most once every 3 days, with no scores or details. Every message sent to contacts outside SOS is logged in `wellbeing_alerts` and shown to the user.
 

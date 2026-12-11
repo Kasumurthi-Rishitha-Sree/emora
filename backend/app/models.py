@@ -15,6 +15,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false as sa_false,
+    true as sa_true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -211,9 +212,9 @@ class TrustedContact(Base):
     relationship_label: Mapped[str | None] = mapped_column("relationship", String(60), nullable=True)
     priority: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     notify_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    # opt-in, per contact: automatic gentle check-in when strain stays high / automatic crisis alert
+    # per contact: gentle check-in when strain stays high (opt-in) / immediate crisis alert (on unless turned off)
     notify_on_strain: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false(), nullable=False)
-    notify_on_crisis: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false(), nullable=False)
+    notify_on_crisis: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true(), nullable=False)
     # unverified -> pending (email sent) -> verified
     verification_status: Mapped[str] = mapped_column(String(16), default="unverified", nullable=False)
     verification_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)

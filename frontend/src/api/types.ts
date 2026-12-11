@@ -241,6 +241,9 @@ export interface Insights {
     note: string;
   };
   timeline: TimelineDay[];
+  emotion_lines: { keys: string[]; days: ({ date: string } & Record<string, number | string>)[]; note: string };
+  strain_by_day: { date: string; avg_strain: number; sessions: number }[];
+  events: { at: string; local_time: string; date: string; source: string; emotions: string[]; detail: string | null }[];
   assessments: {
     completed: number;
     dominant_expression_frequency: Record<string, number>;
@@ -269,6 +272,9 @@ export interface Activity {
   link: string | null;
   reason: string;
   basis: 'personal' | 'general' | 'catalog';
+  why?: string | null;
+  references?: { type: 'paper' | 'book' | 'report'; citation: string; url: string | null }[];
+  personal_note?: string | null;
 }
 
 export interface Contact {

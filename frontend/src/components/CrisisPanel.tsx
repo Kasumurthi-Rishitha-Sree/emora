@@ -36,7 +36,7 @@ export const CrisisPanel = ({ safety, autoAlert }: { safety: Safety; autoAlert?:
         <a href="tel:112" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600/30 border border-red-400/60 text-red-100 font-semibold hover:bg-red-600/40">
           <Phone size={16} /> Call 112
         </a>
-        {safety.crisis !== false && !sent && (
+        {safety.crisis !== false && !sent && !autoAlert && (
           <button
             onClick={alertContacts}
             disabled={sending}
@@ -51,7 +51,8 @@ export const CrisisPanel = ({ safety, autoAlert }: { safety: Safety; autoAlert?:
       </div>
       {autoAlert && (
         <Notice tone="info">
-          As you asked, we emailed {names(autoAlert)} to reach out to you. Nothing you wrote was shared.
+          We have emailed {names(autoAlert)}, asking them to reach out to you now. Nothing you wrote was shared. Please also call 14416 or
+          112 if you might act on these thoughts.
         </Notice>
       )}
       {sent && (

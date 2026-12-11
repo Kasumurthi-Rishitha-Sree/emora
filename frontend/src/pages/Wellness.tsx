@@ -6,6 +6,7 @@ import { wellnessApi } from '../api';
 import { errorMessage } from '../api/client';
 import type { Activity } from '../api/types';
 import { BreathingExercise, GroundingExercise, TimedExercise } from '../components/Exercises';
+import { WhyItWorks } from '../components/WhyItWorks';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { GlassCard, Notice, PageShell, Pill, SmallButton } from '../components/ui';
@@ -44,7 +45,21 @@ export const Wellness = () => {
 
   useEffect(load, [load]);
 
-  const record = (a: Activity, action: 'started' | 'completed' | 'dismissed' | 'snoozed') =>
+  /** Refresh suggestions and history without re-reading the ?activity= link (which would reopen it). */
+  const refresh = useCallback(() => {
+    wellnessApi
+      .recommendations()
+      .then((r) => {
+        setRecs(r.items);
+        setCatalog(r.catalog);
+        setPersonal(r.has_personal_context);
+      })
+      .catch((e) => setError(errorMessage(e)));
+    wellnessApi.history().then((h) => setHistory(h.items.slice(0, 10))).catch(() => undefined);
+  }, []);
+
+  const [feedback, setFeedback] = useState<'helped' | 'not_helpful' | null>(null);
+  const record = (a: Activity, action: 'started' | 'completed' | 'dismissed' | 'snoozed' | 'helped' | 'not_helpful') =>
     wellnessApi
       .record({ activity_id: a.activity_id, action, source: 'wellness', reason: a.reason || undefined, snooze_minutes: action === 'snoozed' ? 60 : undefined })
       .catch((e) => setNotice(`Could not record this: ${errorMessage(e)}`));
@@ -52,6 +67,7 @@ export const Wellness = () => {
   const open = (a: Activity) => {
     setActive(a);
     setCompleted(false);
+    setFeedback(null);
     void record(a, 'started');
   };
 
@@ -67,7 +83,7 @@ export const Wellness = () => {
   const skip = async (a: Activity, action: 'dismissed' | 'snoozed') => {
     await record(a, action);
     setNotice(action === 'snoozed' ? `We'll hold off on “${a.title}” for an hour.` : `Okay, “${a.title}” won't be suggested today.`);
-    load();
+    refresh();
   };
 
   return (
@@ -95,6 +111,8 @@ export const Wellness = () => {
                 </div>
                 <p className="text-sm text-gray-300 mt-1 flex-1">{a.description}</p>
                 <p className="text-xs text-gray-500 mt-2">{a.reason}</p>
+                {a.personal_note && <p className="text-xs text-emerald-300/90 mt-1">{a.personal_note}</p>}
+                <WhyItWorks activity={a} />
                 <div className="flex flex-wrap gap-2 mt-3">
                   <SmallButton tone="accent" onClick={() => open(a)}>
                     <Play size={14} /> Start
@@ -127,7 +145,7 @@ export const Wellness = () => {
                   <li key={h.id} className="flex justify-between gap-2 text-gray-300">
                     <span>{h.title}</span>
                     <span className="text-gray-500 text-xs">
-                      {h.action} · {fmtDate(h.created_at, { dateStyle: 'short', timeStyle: 'short' })}
+                      {h.action === 'not_helpful' ? 'not helpful' : h.action} · {fmtDate(h.created_at, { dateStyle: 'short', timeStyle: 'short' })}
                     </span>
                   </li>
                 ))}
@@ -146,6 +164,7 @@ export const Wellness = () => {
               </button>
               <h3 className="text-2xl font-bold text-cyan-300 mb-1">{active.title}</h3>
               <p className="text-sm text-gray-400">{active.description}</p>
+              <WhyItWorks activity={active} />
               {active.activity_id === 'box_breathing' ? (
                 <BreathingExercise onDone={done} />
               ) : active.activity_id === 'grounding_54321' ? (
@@ -175,11 +194,26 @@ export const Wellness = () => {
                 </>
               )}
               {completed && (
-                <div className="flex justify-between items-center border-t border-slate-700 pt-4">
-                  <span className="text-emerald-300 text-sm">Marked as completed.</span>
-                  <SmallButton tone="accent" onClick={() => setActive(null)}>
-                    Close
-                  </SmallButton>
+                <div className="border-t border-slate-700 pt-4 space-y-3">
+                  {feedback ? (
+                    <p className="text-sm text-emerald-300">
+                      {feedback === 'helped' ? "Thanks. We'll suggest this more often when you feel like this." : "Thanks. We'll suggest other things first next time."}
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm text-gray-300 mr-1">Did this help?</span>
+                      <SmallButton tone="accent" onClick={() => { setFeedback('helped'); void record(active, 'helped'); }}>
+                        Yes, it helped
+                      </SmallButton>
+                      <SmallButton onClick={() => { setFeedback('not_helpful'); void record(active, 'not_helpful'); }}>Not really</SmallButton>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-center">
+                    <span className="text-emerald-300 text-sm">Marked as completed.</span>
+                    <SmallButton tone="accent" onClick={() => { setActive(null); refresh(); }}>
+                      Close
+                    </SmallButton>
+                  </div>
                 </div>
               )}
             </motion.div>

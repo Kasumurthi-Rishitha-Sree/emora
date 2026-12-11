@@ -69,9 +69,9 @@ def test_other_crisis_language_gets_ai_reply_with_no_methods_rule(client, auth, 
 
 
 # ---- crisis alerts -----------------------------------------------------------------------------
-def test_auto_crisis_alert_only_to_opted_in_contacts_and_rate_limited(client, auth, fake_email):
-    _add_contact(client, auth, fake_email, "optin@example.com", notify_on_crisis=True)
-    _add_contact(client, auth, fake_email, "plain@example.com")
+def test_auto_crisis_alert_goes_out_without_tap_and_is_rate_limited(client, auth, fake_email, gemini_client):
+    _add_contact(client, auth, fake_email, "optin@example.com")  # crisis alerts are on by default
+    _add_contact(client, auth, fake_email, "plain@example.com", notify_on_crisis=False)  # turned off
     before = len(fake_email.sent)
     r = client.post("/api/chat", headers=auth, json={"message": "I want to die, I can't do this anymore"})
     alert = r.json()["crisis_alert"]
@@ -81,13 +81,15 @@ def test_auto_crisis_alert_only_to_opted_in_contacts_and_rate_limited(client, au
     assert "may need you right now" in sent[0]["subject"] and "112" in sent[0]["text"]
     assert "can't do this" not in sent[0]["text"] and "die" not in sent[0]["text"].lower().replace("india", "")
     assert client.get("/api/contacts/alerts", headers=auth).json()["items"][0]["status"] == "sent"
-    # within 6 h: no second automatic alert
+    assert "FACT: EMORA has just emailed" in gemini_client.calls[0]["system"] and "Optin" in gemini_client.calls[0]["system"]
+    # within the hour: no second automatic alert
     r = client.post("/api/chat", headers=auth, json={"message": "i want to die"})
     assert r.json()["crisis_alert"] is None and len(fake_email.sent) == before + 1
 
 
-def test_no_auto_alert_without_opt_in(client, auth, fake_email):
-    _add_contact(client, auth, fake_email, "plain@example.com")
+def test_no_auto_alert_when_turned_off_or_unconfirmed(client, auth, fake_email):
+    _add_contact(client, auth, fake_email, "plain@example.com", notify_on_crisis=False)
+    client.post("/api/contacts", headers=auth, json={"name": "Pending", "email": "pending@example.com"})
     before = len(fake_email.sent)
     r = client.post("/api/chat", headers=auth, json={"message": "i want to die"})
     assert r.json()["crisis_alert"] is None and len(fake_email.sent) == before
@@ -107,13 +109,14 @@ def test_manual_crisis_alert(client, auth, fake_email):
     assert r.status_code == 429
 
 
-def test_contact_opt_in_flags_default_off_and_patchable(client, auth, fake_email):
+def test_contact_alert_flags_defaults_and_patchable(client, auth, fake_email):
     c = _add_contact(client, auth, fake_email, "x@example.com")
-    assert c["notify_on_strain"] is False and c["notify_on_crisis"] is False
-    r = client.patch(f"/api/contacts/{c['id']}", headers=auth, json={"notify_on_strain": True})
+    assert c["notify_on_strain"] is False and c["notify_on_crisis"] is True
+    r = client.patch(f"/api/contacts/{c['id']}", headers=auth, json={"notify_on_strain": True, "notify_on_crisis": False})
     assert r.json()["notify_on_strain"] is True and r.json()["notify_on_crisis"] is False
     info = client.get("/api/contacts", headers=auth).json()
-    assert "No scores" in info["checkin_info"] and "Nothing you wrote" in info["crisis_info"]
+    assert "No scores" in info["checkin_info"] and "no tap needed" in info["crisis_info"]
+    assert "suicide or harming themselves" in fake_email.sent[0]["text"]  # contacts are told when they agree
 
 
 # ---- strain estimate --------------------------------------------------------------------------

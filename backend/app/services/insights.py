@@ -33,11 +33,20 @@ def _local_day(dt: datetime, zone) -> date:
     return as_utc(dt).astimezone(zone).date()
 
 
-def compute(db: Session, user: User, days: int) -> dict:
+TOP_LINES = 6
+MAX_EVENTS = 300
+
+
+def _fmt_local(dt: datetime, zone) -> str:
+    return as_utc(dt).astimezone(zone).strftime("%a %d %b %Y, %I:%M %p").replace(" 0", " ")
+
+
+def compute(db: Session, user: User, days: int, start: datetime | None = None) -> dict:
+    """Insights over the last `days` days (or from `start`, e.g. the start of today in the user's time zone)."""
     from app.routers.journal import effective_emotions  # avoids import cycle
 
     zone = safe_zone(user.timezone)
-    since = utcnow() - timedelta(days=days)
+    since = as_utc(start) if start else utcnow() - timedelta(days=days)
 
     checkins = db.scalars(select(CheckIn).where(CheckIn.user_id == user.id, CheckIn.created_at >= since)
                           .order_by(CheckIn.created_at)).all()
@@ -57,8 +66,12 @@ def compute(db: Session, user: User, days: int) -> dict:
     # ---- check-ins
     ci_freq: Counter = Counter()
     ci_daily: dict[date, dict] = defaultdict(lambda: {"count": 0, "intensities": [], "emotions": Counter()})
+    events: list[dict] = []
     for c in checkins:
         d = _local_day(c.created_at, zone)
+        events.append({"at": iso(c.created_at), "local_time": _fmt_local(c.created_at, zone), "date": d.isoformat(),
+                       "source": "check-in", "emotions": list(c.emotions),
+                       "detail": f"intensity {c.intensity}/5" if c.intensity else None})
         ci_daily[d]["count"] += 1
         if c.intensity:
             ci_daily[d]["intensities"].append(c.intensity)
@@ -89,6 +102,10 @@ def compute(db: Session, user: User, days: int) -> dict:
         if a.result and isinstance(a.result.get("intensity"), (int, float)):
             ai_intensities.append(float(a.result["intensity"]))
         d = _local_day(e.created_at, zone)
+        events.append({"at": iso(e.created_at), "local_time": _fmt_local(e.created_at, zone), "date": d.isoformat(),
+                       "source": "journal", "emotions": [emo["primary"], *emo["secondary"]],
+                       "detail": "your correction" if a.corrections and a.corrections[-1].verdict == "corrected"
+                       else "AI reflection"})
         for em in [emo["primary"], *emo["secondary"]]:
             j_freq[em] += 1
             j_daily[d][em] += 1
@@ -112,10 +129,21 @@ def compute(db: Session, user: User, days: int) -> dict:
     # ---- assessments
     dom: Counter = Counter()
     assess_items = []
+    s_daily: dict[date, Counter] = defaultdict(Counter)
+    strain_daily: dict[date, list[float]] = defaultdict(list)
     for s in sessions:
         fusion = (s.consolidated or {}).get("fusion", {})
+        strain = (s.consolidated or {}).get("strain") or {}
+        d = _local_day(s.started_at, zone)
+        if strain.get("score") is not None:
+            strain_daily[d].append(float(strain["score"]))
         if fusion.get("status") == "ok":
             dom[fusion["dominant"]] += 1
+            s_daily[d][fusion["dominant"]] += 1
+            events.append({"at": iso(s.started_at), "local_time": _fmt_local(s.started_at, zone), "date": d.isoformat(),
+                           "source": "live session", "emotions": [fusion["dominant"]],
+                           "detail": (f"strain {round(strain['score'])} ({strain.get('level')})"
+                                      if strain.get("score") is not None else None)})
         assess_items.append({"id": s.id, "date": iso(s.started_at), "dominant": fusion.get("dominant"),
                              "reliability": fusion.get("overall_reliability"),
                              "available_modalities": (s.consolidated or {}).get("available_modalities", [])})
@@ -138,6 +166,23 @@ def compute(db: Session, user: User, days: int) -> dict:
             "without_activity": round(sum(without) / len(without), 2), "days_without": len(without),
             "caveat": "This is an association in your own data, not proof that one caused the other.",
         }
+
+    # ---- emotions per day (line trends): counts of each of the most frequent emotions per local day
+    per_day: dict[date, Counter] = defaultdict(Counter)
+    for d, row in ci_daily.items():
+        per_day[d].update(row["emotions"])
+    for src in (j_daily, s_daily):
+        for d, cnt in src.items():
+            per_day[d].update(cnt)
+    overall: Counter = Counter()
+    for cnt in per_day.values():
+        overall.update(cnt)
+    line_keys = [e for e, _ in overall.most_common(TOP_LINES)]
+    emotion_lines = [{"date": d.isoformat(), **{k: per_day[d].get(k, 0) for k in line_keys}}
+                     for d in sorted(per_day)]
+    strain_by_day = [{"date": d.isoformat(), "avg_strain": round(sum(v) / len(v)), "sessions": len(v)}
+                     for d, v in sorted(strain_daily.items())]
+    events.sort(key=lambda e: e["at"] or "", reverse=True)
 
     stress_status = stress_slot.status()
     observations: list[str] = []
@@ -176,6 +221,11 @@ def compute(db: Session, user: User, days: int) -> dict:
             "note": "Uses your corrections where you gave them; otherwise the AI interpretation.",
         },
         "timeline": timeline,
+        "emotion_lines": {"keys": line_keys, "days": emotion_lines,
+                          "note": "How many times each of your most frequent emotions was recorded per day "
+                                  "(check-ins, journal reflections and saved live sessions)."},
+        "strain_by_day": strain_by_day,
+        "events": events[:MAX_EVENTS],
         "assessments": {"completed": len(sessions), "dominant_expression_frequency": dict(dom),
                         "items": assess_items[-20:],
                         "note": "Observable facial/voice signals from assessment sessions, not inner feelings."},

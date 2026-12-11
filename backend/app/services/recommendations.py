@@ -1,11 +1,13 @@
-"""Wellness recommendation engine (rule-based, explainable).
+"""Adaptive wellness recommendations (rule-based, explainable, personal).
 
-Signals come from the user's own recent records: check-ins (strongest, the
-user's own words), journal emotions (user corrections > confirmed > AI with
-enough confidence) and completed assessments (weak; only medium/high
-reliability). Every suggestion carries a human-readable reason. Floating nudges
-need stronger evidence than suggestions and respect cooldowns, a daily limit,
-quiet hours and user preferences."""
+What drives the ranking, all from the user's own records:
+1. Recent feelings over the last 7 days, with recent ones weighing more (half-life 24 h): check-ins (the
+   user's own words, strongest), journal emotions (user corrections > confirmed > confident AI), and saved
+   live sessions (dominant expression, and a high strain estimate counts as feeling stressed).
+2. What has worked for THIS person: "this helped" feedback raises an activity, "not really" lowers it;
+   repeatedly dismissed activities sink; completing something today lowers it for variety.
+Every suggestion carries a plain reason, and the catalogue explains why each activity works, with references.
+Floating nudges need stronger evidence and respect cooldowns, a daily limit, quiet hours and preferences."""
 
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -17,68 +19,15 @@ from app.core.timeutil import as_utc, safe_zone
 from app.models import AssessmentSession, ChatMessage, CheckIn, InterventionInteraction, JournalEntry, User, utcnow
 from app.services.insights import UNPLEASANT
 
-ACTIVITIES: dict[str, dict] = {
-    "box_breathing": {
-        "title": "Box breathing", "category": "breathing", "minutes": 2,
-        "description": "Breathe in for 4, hold for 4, out for 4, hold for 4. Slows things down when your mind is racing.",
-        "triggers": {"anxious", "stressed", "overwhelmed", "nervous", "afraid", "angry", "worried", "frustrated"},
-    },
-    "grounding_54321": {
-        "title": "5-4-3-2-1 grounding", "category": "grounding", "minutes": 3,
-        "description": "Notice 5 things you see, 4 you can touch, 3 you hear, 2 you smell and 1 you taste.",
-        "triggers": {"anxious", "overwhelmed", "afraid", "numb", "confused", "nervous"},
-    },
-    "mindful_minute": {
-        "title": "One mindful minute", "category": "mindfulness", "minutes": 1,
-        "description": "Sit still for a minute and gently notice your breath and body without judging anything.",
-        "triggers": {"stressed", "irritated", "frustrated", "worried", "restless"},
-    },
-    "stretch_break": {
-        "title": "Gentle stretch", "category": "stretching", "minutes": 3,
-        "description": "Neck rolls, shoulder shrugs and a slow forward fold to release tension you may be holding.",
-        "triggers": {"tired", "stressed", "bored", "irritated"},
-    },
-    "journaling_prompt": {
-        "title": "Write it out", "category": "journaling", "minutes": 5,
-        "description": "Open your journal and write freely for five minutes. Try: 'What is weighing on me right now?'",
-        "triggers": {"sad", "confused", "disappointed", "hurt", "lonely", "overwhelmed", "guilty", "ashamed"},
-        "link": "/journal",
-    },
-    "positive_reflection": {
-        "title": "Three good things", "category": "positive_reflection", "minutes": 3,
-        "description": "Write down three things that went okay today, however small, and why they mattered.",
-        "triggers": {"sad", "disappointed", "ashamed", "guilty", "grateful", "content", "hopeful"},
-        "link": "/journal",
-    },
-    "short_break": {
-        "title": "Take a short break", "category": "break", "minutes": 10,
-        "description": "Step away from the screen for ten minutes. Walk, look outside, or just rest your eyes.",
-        "triggers": {"tired", "overwhelmed", "stressed", "frustrated", "bored"},
-    },
-    "drink_water": {
-        "title": "Have a glass of water", "category": "simple_care", "minutes": 1,
-        "description": "A small physical reset: drink some water and take a couple of slow breaths.",
-        "triggers": {"tired"},
-    },
-    "talk_to_emora": {
-        "title": "Talk it through with EMORA", "category": "conversation", "minutes": 5,
-        "description": "Sometimes putting feelings into words helps. EMORA can just listen if you prefer.",
-        "triggers": {"lonely", "sad", "confused", "hurt", "worried"},
-        "link": "/session",
-    },
-    "contact_trusted_person": {
-        "title": "Reach out to someone you trust", "category": "connection", "minutes": 5,
-        "description": "Send a message or call a friend or family member. You do not have to explain everything.",
-        "triggers": {"lonely", "grieving", "hurt", "sad"},
-    },
-    "professional_support": {
-        "title": "Consider talking to a professional", "category": "professional", "minutes": 0,
-        "description": "If difficult feelings keep coming back, a counsellor can help. Tele-MANAS (14416) is free and 24x7.",
-        "triggers": set(),
-        "link": "/consultation",
-    },
-}
-DEFAULT_SET = ["box_breathing", "mindful_minute", "journaling_prompt", "stretch_break"]
+from app.services.wellness_catalog import ACTIVITIES, DEFAULT_SET  # noqa: E402,F401  (re-exported)
+
+SIGNAL_WINDOW = timedelta(days=7)
+HALF_LIFE_HOURS = 24.0  # a feeling from yesterday counts half as much as one from now
+HISTORY_WINDOW = timedelta(days=60)
+
+
+def _decay(age_hours: float) -> float:
+    return 0.5 ** (max(age_hours, 0.0) / HALF_LIFE_HOURS)
 
 
 @dataclass
@@ -101,18 +50,19 @@ def gather_context(db: Session, user: User) -> Context:
 
     now = utcnow()
     ctx = Context()
-    for c in db.scalars(select(CheckIn).where(CheckIn.user_id == user.id, CheckIn.created_at >= now - timedelta(hours=48))
-                        .order_by(CheckIn.created_at.desc()).limit(5)):
+    for c in db.scalars(select(CheckIn).where(CheckIn.user_id == user.id, CheckIn.created_at >= now - SIGNAL_WINDOW)
+                        .order_by(CheckIn.created_at.desc()).limit(20)):
         age_h = (now - as_utc(c.created_at)).total_seconds() / 3600
         factor = (c.intensity or 3) / 3
+        when = "" if age_h < 12 else " yesterday" if age_h < 36 else f" {int(age_h // 24)} days ago"
         for e in c.emotions:
-            ctx.signals.append(Signal(e, 1.0 * factor, f"you checked in feeling {e}"
-                                      + (f" ({c.intensity}/5)" if c.intensity else "")))
+            ctx.signals.append(Signal(e, 1.0 * factor * _decay(age_h), f"you checked in feeling {e}"
+                                      + (f" ({c.intensity}/5)" if c.intensity else "") + when))
             if e in UNPLEASANT and (c.intensity or 0) >= 3 and age_h <= 6:
                 ctx.strong_unpleasant.append(f"you checked in feeling {e} ({c.intensity}/5)")
     for e in db.scalars(select(JournalEntry).where(JournalEntry.user_id == user.id, JournalEntry.status == "saved",
-                                                   JournalEntry.updated_at >= now - timedelta(hours=48))
-                        .order_by(JournalEntry.updated_at.desc()).limit(3)):
+                                                   JournalEntry.updated_at >= now - SIGNAL_WINDOW)
+                        .order_by(JournalEntry.updated_at.desc()).limit(8)):
         done = [a for a in e.analyses if a.status == "completed"]
         if not done:
             continue
@@ -121,7 +71,7 @@ def gather_context(db: Session, user: User) -> Context:
             continue
         conf = float((done[-1].result or {}).get("confidence", 0))
         trusted = emo["source"] in ("user_corrected", "user_confirmed") or conf >= 0.7
-        w = 1.0 if emo["source"] != "ai" else 0.8 * conf
+        w = (1.0 if emo["source"] != "ai" else 0.8 * conf) * _decay((now - as_utc(e.updated_at)).total_seconds() / 3600)
         ctx.signals.append(Signal(emo["primary"], w, f"your recent journal entry suggested feeling {emo['primary']}"))
         for s in emo["secondary"][:2]:
             ctx.signals.append(Signal(s, w * 0.5, f"your recent journal entry also suggested {s}"))
@@ -130,14 +80,19 @@ def gather_context(db: Session, user: User) -> Context:
             ctx.strong_unpleasant.append(f"your journal entry suggested feeling {emo['primary']}")
     for s in db.scalars(select(AssessmentSession).where(AssessmentSession.user_id == user.id,
                                                         AssessmentSession.status == "completed",
-                                                        AssessmentSession.started_at >= now - timedelta(hours=24))
-                        .limit(3)):
+                                                        AssessmentSession.started_at >= now - timedelta(hours=72))
+                        .order_by(AssessmentSession.started_at.desc()).limit(5)):
+        d = _decay((now - as_utc(s.started_at)).total_seconds() / 3600)
         fusion = (s.consolidated or {}).get("fusion", {})
         if fusion.get("status") == "ok" and fusion.get("overall_reliability") in ("medium", "high"):
             dom = fusion["dominant"]
             mapped = {"angry": "angry", "fear": "afraid", "sad": "sad", "happy": "happy"}.get(dom)
             if mapped:
-                ctx.signals.append(Signal(mapped, 0.3, f"your last assessment showed mostly '{dom}' expressions"))
+                ctx.signals.append(Signal(mapped, 0.4 * d, f"your recent live session showed mostly '{dom}'"))
+        strain = (s.consolidated or {}).get("strain") or {}
+        if strain.get("score") is not None and strain["score"] >= 60:
+            ctx.signals.append(Signal("stressed", 0.8 * d,
+                                      f"your strain estimate was high ({round(strain['score'])}) in a recent session"))
     # repeated distress across days -> professional support suggestion
     zone = safe_zone(user.timezone)
     days = set()
@@ -167,10 +122,47 @@ def _blocked_activities(db: Session, user: User) -> dict[str, str]:
     return blocked
 
 
-def activity_out(aid: str, reason: str, basis: str) -> dict:
+def personal_history(db: Session, user: User) -> dict[str, dict]:
+    """Per activity over 60 days: completed / helped / not_helpful / dismissed counts, and done today."""
+    now = utcnow()
+    zone = safe_zone(user.timezone)
+    today = now.astimezone(zone).date()
+    out: dict[str, dict] = {}
+    for r in db.scalars(select(InterventionInteraction).where(
+            InterventionInteraction.user_id == user.id, InterventionInteraction.created_at >= now - HISTORY_WINDOW)):
+        h = out.setdefault(r.activity_id, {"completed": 0, "helped": 0, "not_helpful": 0, "dismissed": 0,
+                                           "done_today": False})
+        if r.action in h and r.action != "done_today":
+            h[r.action] += 1
+        if r.action == "completed" and as_utc(r.created_at).astimezone(zone).date() == today:
+            h["done_today"] = True
+    return out
+
+
+def history_factor(h: dict | None) -> tuple[float, str | None]:
+    """How much this person's own experience raises or lowers an activity, plus a note for them."""
+    if not h:
+        return 1.0, None
+    f = 1.0 + 0.3 * min(h["helped"], 5) - 0.35 * min(h["not_helpful"], 3) + 0.04 * min(h["completed"], 8) \
+        - 0.08 * min(h["dismissed"], 5)
+    if h["done_today"]:
+        f *= 0.5
+    f = max(0.25, min(f, 2.5))
+    note = None
+    if h["helped"]:
+        note = f"You said this helped you {h['helped']} time{'s' * (h['helped'] != 1)}."
+    elif h["not_helpful"] and h["not_helpful"] >= h["helped"]:
+        note = "You said this didn't help much last time, so it is ranked lower."
+    elif h["done_today"]:
+        note = "You already did this today."
+    return f, note
+
+
+def activity_out(aid: str, reason: str, basis: str, personal_note: str | None = None) -> dict:
     a = ACTIVITIES[aid]
     return {"activity_id": aid, "title": a["title"], "category": a["category"], "minutes": a["minutes"],
-            "description": a["description"], "link": a.get("link"), "reason": reason, "basis": basis}
+            "description": a["description"], "link": a.get("link"), "reason": reason, "basis": basis,
+            "why": a.get("why"), "references": a.get("references", []), "personal_note": personal_note}
 
 
 def recommend(db: Session, user: User, limit: int = 4) -> dict:
@@ -189,16 +181,28 @@ def recommend(db: Session, user: User, limit: int = 4) -> dict:
         reasons["professional_support"] = ("you have shared some difficult moments recently"
                                            if ctx.recent_safety_flag else
                                            f"you reported strong difficult feelings on {ctx.distress_days} days this week")
+    history = personal_history(db, user)
+    notes: dict[str, str | None] = {}
+    for aid in list(scores):
+        f, notes[aid] = history_factor(history.get(aid))
+        if aid != "professional_support":
+            scores[aid] *= f
     ranked = [aid for aid, _ in sorted(scores.items(), key=lambda kv: -kv[1]) if aid not in blocked]
-    items = [activity_out(aid, f"Suggested because {reasons[aid]}.", "personal") for aid in ranked[:limit]]
+    items = [activity_out(aid, f"Suggested because {reasons[aid]}.", "personal", notes.get(aid))
+             for aid in ranked[:limit]]
     if len(items) < limit:
-        for aid in DEFAULT_SET:
+        # no strong signal: prefer what has helped this person before, then the general set
+        helped = sorted((aid for aid, h in history.items() if h["helped"] and aid in ACTIVITIES),
+                        key=lambda a: -history[a]["helped"])
+        for aid in [*helped, *DEFAULT_SET]:
             if aid not in blocked and all(i["activity_id"] != aid for i in items):
-                items.append(activity_out(aid, "A general wellbeing activity.", "general"))
+                _, note = history_factor(history.get(aid))
+                items.append(activity_out(aid, "Something that has helped you before." if aid in helped
+                                          else "A general wellbeing activity.", "general", note))
             if len(items) >= limit:
                 break
     return {"items": items, "has_personal_context": bool(ctx.signals), "skipped": blocked,
-            "catalog": [activity_out(aid, "", "catalog") for aid in ACTIVITIES]}
+            "catalog": [activity_out(aid, "", "catalog", history_factor(history.get(aid))[1]) for aid in ACTIVITIES]}
 
 
 NUDGE_COOLDOWN = timedelta(hours=2)

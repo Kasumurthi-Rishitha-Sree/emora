@@ -31,8 +31,9 @@ SHARED_INFO = [
 NOT_SHARED = ["Journal entries", "Conversations with EMORA", "Check-ins, assessments or any emotion data"]
 CHECKIN_INFO = ("Optional, per contact. A gentle 'please check in' email when your strain estimate stays high in "
                 "several sessions on different days (at most once every 3 days). No scores or details are shared.")
-CRISIS_INFO = ("Optional, per contact. An email asking them to reach out right away if you talk to EMORA about "
-               "suicide or harming yourself (at most once every 6 hours). Nothing you wrote is shared.")
+CRISIS_INFO = ("On for every confirmed contact unless you turn it off. If you talk to EMORA about suicide or harming "
+               "yourself, they are emailed immediately, with no tap needed, and asked to reach out to you (at most once "
+               "an hour). Nothing you wrote is shared.")
 
 
 class ContactIn(BaseModel):
@@ -42,7 +43,7 @@ class ContactIn(BaseModel):
     priority: int = Field(1, ge=1, le=10)
     notify_enabled: bool = True
     notify_on_strain: bool = False
-    notify_on_crisis: bool = False
+    notify_on_crisis: bool = True
 
 
 class ContactUpdate(BaseModel):
@@ -81,8 +82,9 @@ def _send_verification(c: TrustedContact, user: User, provider: EmailProvider) -
         f"{user.display_name} ({user.email}) would like to add you as a trusted contact in EMORA, an emotional "
         f"wellness app.\n\n"
         f"If you agree, EMORA will email you if {user.display_name} presses the SOS button. That email contains their "
-        f"name, the time, an optional message and, only if they allow it, a map link to their location. It never "
-        f"contains journal entries or other private wellness data.\n\n"
+        f"name, the time, an optional message and, only if they allow it, a map link to their location. EMORA will "
+        f"also email you right away if {user.display_name} talks to it about suicide or harming themselves, asking "
+        f"you to reach out. These emails never contain journal entries, messages or other private wellness data.\n\n"
         f"Confirm: {link}\n"
         f"Decline: {link}?decline=1\n\n"
         f"If you did not expect this, you can ignore this email and you will not be contacted.\n"

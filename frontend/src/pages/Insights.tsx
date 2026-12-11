@@ -9,7 +9,12 @@ import { LoadingSpinner } from '../components/LoadingSpinner';
 import { GlassCard, Notice, PageShell, Pill, SmallButton, SourceBadge, Unavailable } from '../components/ui';
 import { VALENCE_COLORS, emotionColor, fmtDate } from '../utils/theme';
 
-const RANGES = [7, 30, 90];
+const RANGES = [7, 30, 90, 365];
+const SOURCE_LABEL: Record<string, string> = { 'check-in': 'Check-in', journal: 'Journal', 'live session': 'Live session' };
+const fmtDay = (iso: string, long = false) => {
+  const d = new Date(`${iso}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, long ? { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
+};
 const tooltipStyle = { backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: 8, color: '#fff' };
 
 const FrequencyChart = ({ data }: { data: EmotionCount[] }) => (
@@ -83,7 +88,7 @@ export const Insights = () => {
         <>
           {RANGES.map((r) => (
             <SmallButton key={r} tone={r === days ? 'accent' : 'default'} onClick={() => setDays(r)}>
-              {r} days
+              {r === 365 ? "1 year" : `${r} days`}
             </SmallButton>
           ))}
           <SmallButton onClick={downloadPdf} disabled={pdfState.loading}>
@@ -159,6 +164,71 @@ export const Insights = () => {
             </GlassCard>
           )}
 
+          {data.emotion_lines.days.length > 0 && (
+            <GlassCard title="Emotion trends by day" right={<SourceBadge kind="computed" />} className="lg:col-span-2">
+              <div className="h-72" data-testid="emotion-trends">
+                <ResponsiveContainer>
+                  <LineChart data={data.emotion_lines.days}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickFormatter={(d) => fmtDay(d)} />
+                    <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
+                    <Tooltip contentStyle={tooltipStyle} labelFormatter={(d) => fmtDay(String(d), true)} />
+                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                    {data.emotion_lines.keys.map((k) => (
+                      <Line key={k} type="monotone" dataKey={k} stroke={emotionColor(k)} strokeWidth={2} dot={{ r: 3 }} connectNulls />
+                    ))}
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+              <p className="text-xs text-gray-500 mt-2">{data.emotion_lines.note} Days without records are left out.</p>
+              {data.strain_by_day.length > 0 && (
+                <div className="h-40 mt-4">
+                  <div className="text-xs text-gray-400 mb-1">Average emotional strain estimate per day (saved live sessions)</div>
+                  <ResponsiveContainer>
+                    <LineChart data={data.strain_by_day}>
+                      <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickFormatter={(d) => fmtDay(d)} />
+                      <YAxis domain={[0, 100]} stroke="#64748b" fontSize={11} />
+                      <Tooltip contentStyle={tooltipStyle} labelFormatter={(d) => fmtDay(String(d), true)} />
+                      <Line type="monotone" dataKey="avg_strain" name="strain estimate" stroke="#f87171" strokeWidth={2} dot />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </GlassCard>
+          )}
+
+          {data.events.length > 0 && (
+            <GlassCard title="Emotion timeline" right={<SourceBadge kind="computed" />} className="lg:col-span-2">
+              <div className="max-h-80 overflow-y-auto pr-1">
+                <table className="w-full text-sm">
+                  <thead className="text-xs text-gray-400 sticky top-0 bg-slate-900">
+                    <tr>
+                      <th className="text-left py-1 font-normal">When</th>
+                      <th className="text-left py-1 font-normal">Emotion</th>
+                      <th className="text-left py-1 font-normal">From</th>
+                      <th className="text-left py-1 font-normal hidden sm:table-cell">Detail</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.events.map((e, i) => (
+                      <tr key={`${e.at}-${i}`} className="border-t border-slate-800">
+                        <td className="py-1.5 text-gray-300 whitespace-nowrap pr-3">{e.local_time}</td>
+                        <td className="py-1.5">
+                          {e.emotions.map((em) => (
+                            <span key={em} className="mr-2 capitalize" style={{ color: emotionColor(em) }}>{em}</span>
+                          ))}
+                        </td>
+                        <td className="py-1.5 text-gray-400">{SOURCE_LABEL[e.source] || e.source}</td>
+                        <td className="py-1.5 text-gray-500 hidden sm:table-cell">{e.detail || ''}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-xs text-gray-500 mt-2">Times are in your time zone ({data.range.timezone}).</p>
+            </GlassCard>
+          )}
+
           <GlassCard title="Check-in feelings" right={<SourceBadge kind="computed" />}>
             {data.checkins.count ? (
               <>
@@ -218,7 +288,7 @@ export const Insights = () => {
                 ))}
               </div>
             ) : (
-              <Unavailable title={data.stress.message} message="No validated stress model is connected, so no stress levels are shown or estimated." />
+              <Unavailable title={data.stress.message} message="Stress Evaluator V2 (a validated stress model) is not connected. The emotional strain estimate from live sessions above is a separate, labelled estimate." />
             )}
           </GlassCard>
 

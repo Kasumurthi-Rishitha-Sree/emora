@@ -158,6 +158,8 @@ export const insightsApi = {
     ),
   pdf: (days: number) =>
     apiClient.get('/api/reports/pdf', { params: { days }, responseType: 'blob', timeout: 60000 }).then((r) => r.data as Blob),
+  periodPdf: (period: 'all' | 'day' | 'week' | 'month' | 'year') =>
+    apiClient.get('/api/reports/pdf', { params: { period }, responseType: 'blob', timeout: 90000 }).then((r) => r.data as Blob),
 };
 
 export const wellnessApi = {
@@ -168,7 +170,7 @@ export const wellnessApi = {
   nudge: () => data<{ nudge: Activity | null; reason: string | null }>(apiClient.get('/api/recommendations/nudge')),
   record: (body: {
     activity_id: string;
-    action: 'started' | 'completed' | 'dismissed' | 'snoozed';
+    action: 'started' | 'completed' | 'dismissed' | 'snoozed' | 'helped' | 'not_helpful';
     source: 'nudge' | 'wellness' | 'chat' | 'dashboard';
     reason?: string;
     snooze_minutes?: number;

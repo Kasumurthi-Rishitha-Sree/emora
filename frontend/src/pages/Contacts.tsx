@@ -163,7 +163,7 @@ export const Contacts = () => {
                     <input type="checkbox" checked={c.notify_on_strain} onChange={() => void toggleFlag(c, 'notify_on_strain')} /> Check-in when my strain stays high
                   </label>
                   <label className="text-sm text-gray-300 flex items-center gap-2 mr-2" title={optInfo?.crisis}>
-                    <input type="checkbox" checked={c.notify_on_crisis} onChange={() => void toggleFlag(c, 'notify_on_crisis')} /> Alert automatically in a crisis
+                    <input type="checkbox" checked={c.notify_on_crisis} onChange={() => void toggleFlag(c, 'notify_on_crisis')} /> Crisis alerts (sent automatically)
                   </label>
                   {c.verification_status !== 'verified' && (
                     <SmallButton onClick={() => void resend(c)}>
@@ -238,11 +238,11 @@ export const Contacts = () => {
           </GlassCard>
 
           {optInfo && (
-            <GlassCard title="Check-ins and crisis alerts (optional)">
+            <GlassCard title="Crisis alerts and check-ins">
               <div className="text-sm text-gray-300 space-y-2">
                 <p><span className="text-cyan-200">Check-in when my strain stays high:</span> {optInfo.checkin}</p>
-                <p><span className="text-amber-200">Alert automatically in a crisis:</span> {optInfo.crisis}</p>
-                <p className="text-gray-400">Both are off until you turn them on for a confirmed contact. In a crisis you can always alert all confirmed contacts with one tap.</p>
+                <p><span className="text-amber-200">Crisis alerts (sent automatically):</span> {optInfo.crisis}</p>
+                <p className="text-gray-400">Check-ins are off until you turn them on. Crisis alerts are on for every confirmed contact; untick a contact to stop them.</p>
               </div>
               {alerts.length > 0 && (
                 <div className="mt-4">

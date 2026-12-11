@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity as ActivityIcon, BookOpen, Brain, Flame, HeartPulse, Leaf, ShieldCheck, Smile } from 'lucide-react';
+import { Activity as ActivityIcon, BookOpen, Brain, FileText, Flame, HeartPulse, Leaf, ShieldCheck, Smile } from 'lucide-react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend } from 'recharts';
 import { dashboardApi, wellnessApi, Dashboard as DashboardData } from '../api';
 import { errorMessage } from '../api/client';
 import type { Activity } from '../api/types';
 import { CheckInWidget } from '../components/CheckInWidget';
+import { ReportDownload } from '../components/ReportDownload';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { EmotionChip, GlassCard, Notice, PageShell, Pill, SourceBadge, Unavailable } from '../components/ui';
@@ -52,6 +53,9 @@ export const Dashboard = () => {
           <GlassCard title="Streak" icon={<Flame size={20} />} delay={0.05}>
             <div className="text-4xl font-bold text-white">{data.checkin.streak_days}</div>
             <div className="text-sm text-gray-400">{data.checkin.streak_days === 1 ? 'day' : 'days'} in a row with a check-in</div>
+          </GlassCard>
+          <GlassCard title="Your report" icon={<FileText size={20} />} delay={0.08}>
+            <ReportDownload />
           </GlassCard>
           <GlassCard title="Safety net" icon={<ShieldCheck size={20} />} delay={0.1}>
             {data.safety_net.contacts_ready > 0 ? (
@@ -151,7 +155,7 @@ export const Dashboard = () => {
             {data.stress.available ? (
               <p className="text-sm text-gray-300">Stress Evaluator V2 ({data.stress.version}) is available.</p>
             ) : (
-              <Unavailable title={data.stress.message || 'Stress evaluation not available'} message="No validated stress model is connected yet, so no stress score is shown." />
+              <Unavailable title={data.stress.message || 'Stress evaluation not available'} message="Stress Evaluator V2 (a validated stress model) is not connected yet. Live sessions show a separate, labelled emotional strain estimate." />
             )}
           </GlassCard>
         </div>

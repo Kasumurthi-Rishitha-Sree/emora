@@ -53,6 +53,14 @@ def _crisis_alert(db: Session, user: User, flag: str | None, source: str, backgr
     return wellbeing.alert_out(alert)
 
 
+def _note_alert(p: dict, alert: dict | None) -> None:
+    """Tell the companion what really happened, so it can mention it truthfully."""
+    if alert:
+        names = ", ".join(r["name"] for r in alert["recipients"])
+        p["system"] += (f"\nFACT: EMORA has just emailed the person's trusted contact(s) ({names}) asking them to reach "
+                        f"out to the person now. You may gently mention this. Do not claim anything else was sent.")
+
+
 def _prepare(body: "ChatIn", user: User, db: Session) -> dict:
     """Validates, saves the user's message (before any AI call) and builds the prompt."""
     text = body.message.strip()
@@ -85,6 +93,7 @@ def send_message(body: ChatIn, background: BackgroundTasks, user: User = Depends
                  db: Session = Depends(get_db), gemini: GeminiService = Depends(get_chat_gemini_service)):
     p = _prepare(body, user, db)
     crisis_alert = _crisis_alert(db, user, p["flag"], "chat", background)
+    _note_alert(p, crisis_alert)
     if p["flag"] == "method_request":  # never sent to the AI; fixed caring reply
         bot = ChatMessage(conversation_id=p["conv"].id, user_id=user.id, role="assistant",
                           content=METHOD_REQUEST_REPLY, model="safety-template")
@@ -124,6 +133,7 @@ def stream_message(body: ChatIn, background: BackgroundTasks, user: User = Depen
     p = _prepare(body, user, db)
     conv_id, user_id = p["conv"].id, user.id
     crisis_alert = _crisis_alert(db, user, p["flag"], "chat", background)
+    _note_alert(p, crisis_alert)
     head = {"type": "start", "conversation_id": conv_id, "user_message": _msg_out(p["user_msg"]),
             "safety": p["safety"], "crisis_alert": crisis_alert, "context_used": bool(p["context"])}
     st = get_settings()
