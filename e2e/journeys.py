@@ -525,15 +525,11 @@ def friends(page):
     page.get_by_role("button", name="Accept", exact=True).click()
     expect(page.get_by_text("Nayana now follows you")).to_be_visible(timeout=10000)
     page.get_by_text("Nayana now follows you").locator("xpath=..").get_by_role("button", name="Follow back").click()
-    expect(page.get_by_text("Follow request sent to Nayana.")).to_be_visible(timeout=10000)
-    followers = page.get_by_role("list", name="Followers")
-    expect(followers.get_by_text("Nayana", exact=True)).to_be_visible()
-    expect(followers.get_by_text("Requested")).to_be_visible()
-
-    # the friend accepts Asha's follow-back request
+    expect(page.get_by_text(re.compile("You now follow Nayana back"))).to_be_visible(timeout=10000)
+    expect(page.get_by_role("list", name="Followers").get_by_text("Following")).to_be_visible()
+    expect(page.get_by_role("list", name="Following").get_by_role("button", name=re.compile(r"^Add Nayana to close friends$"))).to_be_visible()
     p2.goto(f"{APP}/community")
-    p2.get_by_role("button", name="Accept", exact=True).click()
-    expect(p2.get_by_role("list", name="Followers").get_by_text("Following")).to_be_visible(timeout=10000)
+    expect(p2.get_by_text("No requests.")).to_be_visible(timeout=10000)  # no second request for the friend
 
     # hearts only in Following: the friend taps the heart; Asha accepts in Requests
     p2.goto(f"{APP}/u/{USERNAME}")

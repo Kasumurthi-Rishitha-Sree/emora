@@ -46,7 +46,7 @@ export const Community = () => {
     try {
       await socialApi.follow(u.username);
       setJustAccepted((j) => j.filter((x) => x.username !== u.username));
-      setNotice(`Follow request sent to ${u.display_name}.`);
+      setNotice(`You now follow ${u.display_name} back. Tap the heart in Following to ask them to be close friends.`);
       loadPeople();
     } catch (e) {
       setNotice(errorMessage(e));

@@ -244,9 +244,19 @@ def follow(username: str, user: User = Depends(get_current_user), db: Session = 
     if other.id == user.id:
         raise APIError(422, "self_follow", "You can't follow yourself.")
     f = _follow(db, user.id, other.id)
+    # Follow back: they already follow you and you accepted them, so no second request is needed.
+    reverse = _follow(db, other.id, user.id)
+    follow_back = reverse is not None and reverse.status == "accepted"
     if not f:
-        db.add(Follow(follower_id=user.id, followee_id=other.id))
-        audit(db, user.id, "follow_requested", target=other.id)
+        f = Follow(follower_id=user.id, followee_id=other.id)
+        if follow_back:
+            f.status, f.accepted_at = "accepted", utcnow()
+        db.add(f)
+        audit(db, user.id, "followed_back" if follow_back else "follow_requested", target=other.id)
+        db.commit()
+    elif f.status == "pending" and follow_back:
+        f.status, f.accepted_at = "accepted", utcnow()
+        audit(db, user.id, "followed_back", target=other.id)
         db.commit()
     return card(db, user, other)
 

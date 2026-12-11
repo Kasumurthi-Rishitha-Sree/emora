@@ -15,7 +15,7 @@ def test_follow_back_after_accepting(client):
     req = client.get("/api/social/requests", headers=lisa).json()["items"][0]
     rel = client.post(f"/api/social/requests/{req['id']}/accept", headers=lisa).json()["relationship"]
     assert rel["follows_you"] is True and rel["you_follow"] == "none"  # -> UI shows "Follow back"
-    assert client.post("/api/social/follow/rishi", headers=lisa).json()["relationship"]["you_follow"] == "pending"
+    assert client.post("/api/social/follow/rishi", headers=lisa).json()["relationship"]["you_follow"] == "accepted"  # instant, no second request
 
 
 def test_only_close_friends_can_message(client):
@@ -56,3 +56,30 @@ def test_deleting_account_removes_messages(client):
     client.post("/api/messages/del_b", headers=a, json={"body": "bye"})
     client.request("DELETE", "/api/users/me", headers=a, json={"password": "password123"})
     assert client.get("/api/messages", headers=b).json()["items"] == []
+
+
+def test_follow_back_is_instant_and_heart_is_available(client):
+    from tests.test_community import user
+    lisa = user(client, "lisa_k")
+    rishi = user(client, "rishi_k")
+    client.post("/api/social/follow/rishi_k", headers=lisa)  # Lisa asks to follow Rishi
+    req = client.get("/api/social/requests", headers=rishi).json()["items"][0]
+    client.post(f"/api/social/requests/{req['id']}/accept", headers=rishi)
+    r = client.post("/api/social/follow/lisa_k", headers=rishi).json()  # follow back
+    assert r["relationship"]["you_follow"] == "accepted"
+    assert client.get("/api/social/requests", headers=lisa).json()["items"] == []
+    following = client.get("/api/social/following", headers=rishi).json()["items"]
+    assert following[0]["username"] == "lisa_k" and following[0]["status"] == "accepted"
+    # Rishi taps the heart; Lisa accepts; both are close
+    assert client.post("/api/social/close/lisa_k", headers=rishi).status_code == 201
+    client.post("/api/social/close/rishi_k/accept", headers=lisa)
+    assert client.get("/api/social/users/rishi_k", headers=lisa).json()["relationship"]["close"] is True
+
+
+def test_following_back_someone_you_have_not_accepted_still_asks(client):
+    from tests.test_community import user
+    a = user(client, "ana_k")
+    b = user(client, "ben_k2")
+    client.post("/api/social/follow/ana_k", headers=b)  # pending, not accepted
+    r = client.post("/api/social/follow/ben_k2", headers=a).json()
+    assert r["relationship"]["you_follow"] == "pending"
