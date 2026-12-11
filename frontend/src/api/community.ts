@@ -1,4 +1,5 @@
 import apiClient from './client';
+import type { Safety } from './types';
 
 const data = <T,>(p: Promise<{ data: T }>) => p.then((r) => r.data);
 
@@ -85,7 +86,7 @@ export interface MyCommunity {
   habit_audience: Record<HabitKind, Audience>;
   mood_for_close: boolean;
   leaderboard_opt_in: boolean;
-  counts: { followers: number; following: number; requests: number; close: number; close_requests: number };
+  counts: { followers: number; following: number; requests: number; close: number; close_requests: number; unread_messages: number };
   progress: Progress;
 }
 
@@ -140,4 +141,33 @@ export const socialApi = {
   profile: (u: string) => data<Profile>(apiClient.get(`/api/social/users/${u}`)),
   leaderboard: (scope: 'following' | 'everyone', period: 'week' | 'all') =>
     data<{ items: LeaderRow[]; note: string }>(apiClient.get('/api/social/leaderboard', { params: { scope, period } })),
+};
+
+export interface DM {
+  id: string;
+  mine: boolean;
+  body: string;
+  created_at: string;
+  read: boolean;
+  concern: boolean;
+}
+
+export interface Conversation {
+  username: string;
+  display_name: string;
+  can_message: boolean;
+  unread: number;
+  last: DM | null;
+}
+
+export const messagesApi = {
+  list: () => data<{ items: Conversation[]; unread_total: number; note: string }>(apiClient.get('/api/messages')),
+  thread: (u: string) =>
+    data<{ with: { username: string; display_name: string }; can_message: boolean; items: DM[]; has_more: boolean; support: Safety | null }>(
+      apiClient.get(`/api/messages/${u}`),
+    ),
+  send: (u: string, body: string) =>
+    data<{ message: DM; safety: Safety | null }>(
+      apiClient.post(`/api/messages/${u}`, { body }),
+    ),
 };

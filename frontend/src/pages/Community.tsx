@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, Trophy, UserPlus, Users } from 'lucide-react';
+import { MessageCircle, Search, Trophy, UserPlus, Users, X } from 'lucide-react';
 import { socialApi, type LeaderRow, type MyCommunity, type UserCard } from '../api/community';
 import { errorMessage } from '../api/client';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { GlassCard, Notice, PageShell, Pill, SmallButton, inputCls } from '../components/ui';
-import { BadgeGrid, CloseButton, LevelRing, StreakChip, XpBar } from '../components/community';
+import { Avatar, BadgeGrid, HeartButton, LevelRing, StreakChip, XpBar } from '../components/community';
 
 const FollowButton = ({ u, onChange }: { u: UserCard; onChange: (c: UserCard) => void }) => {
   const st = u.relationship.you_follow;
@@ -29,6 +29,7 @@ export const Community = () => {
   const [requests, setRequests] = useState<(UserCard & { id: string })[]>([]);
   const [followers, setFollowers] = useState<UserCard[]>([]);
   const [closeIncoming, setCloseIncoming] = useState<UserCard[]>([]);
+  const [justAccepted, setJustAccepted] = useState<UserCard[]>([]);
   const [following, setFollowing] = useState<(UserCard & { status: string })[]>([]);
   const [scope, setScope] = useState<'following' | 'everyone'>('following');
   const [period, setPeriod] = useState<'week' | 'all'>('week');
@@ -41,6 +42,24 @@ export const Community = () => {
     socialApi.following().then((r) => setFollowing(r.items)).catch(() => undefined);
     socialApi.closeList().then((r) => setCloseIncoming(r.incoming)).catch(() => undefined);
   }, []);
+  const followBack = async (u: UserCard) => {
+    try {
+      await socialApi.follow(u.username);
+      setJustAccepted((j) => j.filter((x) => x.username !== u.username));
+      setNotice(`Follow request sent to ${u.display_name}.`);
+      loadPeople();
+    } catch (e) {
+      setNotice(errorMessage(e));
+    }
+  };
+  const removeFollower = async (u: UserCard) => {
+    await socialApi.removeFollower(u.username).catch(() => undefined);
+    loadPeople();
+  };
+  const unfollow = async (u: UserCard) => {
+    await socialApi.unfollow(u.username).catch(() => undefined);
+    loadPeople();
+  };
   const changed = (msg: string) => {
     setNotice(msg);
     loadPeople();
@@ -62,7 +81,8 @@ export const Community = () => {
 
   const answer = async (id: string, action: 'accept' | 'decline') => {
     try {
-      await socialApi.answer(id, action);
+      const c = await socialApi.answer(id, action);
+      if (action === 'accept' && c.relationship.you_follow === 'none') setJustAccepted((j) => [c, ...j]);
       window.dispatchEvent(new Event('emora:social-changed'));
       loadPeople();
     } catch (e) {
@@ -158,22 +178,28 @@ export const Community = () => {
               <ul className="space-y-2 mb-3">
                 {closeIncoming.map((r) => (
                   <li key={r.username} className="rounded-lg border border-pink-400/40 bg-pink-500/5 p-2">
-                    <div className="text-sm text-white mb-1">
-                      <Link to={`/u/${r.username}`}>{r.display_name} <span className="text-gray-400">@{r.username}</span></Link> wants to be close friends
+                    <div className="flex items-center gap-2 text-sm text-white mb-2">
+                      <Avatar name={r.display_name} username={r.username} size={30} />
+                      <span><Link to={`/u/${r.username}`}>{r.display_name} <span className="text-gray-400">@{r.username}</span></Link> wants to be close friends</span>
                     </div>
-                    <CloseButton u={r} onDone={changed} />
+                    <div className="flex gap-2">
+                      <SmallButton tone="accent" onClick={() => void socialApi.acceptClose(r.username).then(() => { window.dispatchEvent(new Event('emora:social-changed')); changed(`You and ${r.display_name} are now close friends.`); })}>Accept</SmallButton>
+                      <SmallButton onClick={() => void socialApi.endClose(r.username).then(() => { window.dispatchEvent(new Event('emora:social-changed')); changed('Request declined.'); })}>Decline</SmallButton>
+                    </div>
                   </li>
                 ))}
               </ul>
             )}
-            {requests.length === 0 && closeIncoming.length === 0 ? (
-              <p className="text-sm text-gray-400">No requests.</p>
-            ) : (
+            {requests.length > 0 && (
               <ul className="space-y-2">
                 {requests.map((r) => (
                   <li key={r.id} className="rounded-lg border border-slate-700 p-2">
-                    <Link to={`/u/${r.username}`} className="text-sm text-white">{r.display_name} <span className="text-gray-400">@{r.username}</span></Link>
-                    <div className="flex gap-2 mt-2">
+                    <div className="flex items-center gap-2 text-sm mb-2">
+                      <Avatar name={r.display_name} username={r.username} size={30} />
+                      <Link to={`/u/${r.username}`} className="text-white">{r.display_name} <span className="text-gray-400">@{r.username}</span></Link>
+                      <span className="text-gray-400">wants to follow you</span>
+                    </div>
+                    <div className="flex gap-2">
                       <SmallButton tone="accent" onClick={() => void answer(r.id, 'accept')}>Accept</SmallButton>
                       <SmallButton onClick={() => void answer(r.id, 'decline')}>Decline</SmallButton>
                     </div>
@@ -181,44 +207,69 @@ export const Community = () => {
                 ))}
               </ul>
             )}
-            <p className="text-[11px] text-gray-500 mt-2">Accepted followers can see the habits you share with them.</p>
+            {justAccepted.map((u) => (
+              <div key={u.username} className="flex items-center justify-between gap-2 rounded-lg border border-cyan-400/30 bg-cyan-500/5 p-2 mt-2 text-sm">
+                <span className="flex items-center gap-2"><Avatar name={u.display_name} username={u.username} size={30} /> {u.display_name} now follows you</span>
+                <SmallButton tone="accent" onClick={() => void followBack(u)}>Follow back</SmallButton>
+              </div>
+            ))}
+            {requests.length + closeIncoming.length + justAccepted.length === 0 && <p className="text-sm text-gray-400">No requests.</p>}
           </GlassCard>
 
-          <GlassCard title="Followers" icon={<Users size={20} />}>
+          <GlassCard title={`Followers (${followers.length})`} icon={<Users size={20} />}>
             {followers.length === 0 ? (
               <p className="text-sm text-gray-400">No followers yet.</p>
             ) : (
-              <ul className="space-y-2">
+              <ul className="divide-y divide-slate-800" aria-label="Followers">
                 {followers.map((f) => (
-                  <li key={f.username} className="flex items-center justify-between gap-2 text-sm">
-                    <Link to={`/u/${f.username}`} className="text-gray-200 truncate">
-                      {f.display_name} <span className="text-gray-500">@{f.username}</span>
+                  <li key={f.username} className="flex items-center gap-3 py-2">
+                    <Avatar name={f.display_name} username={f.username} />
+                    <Link to={`/u/${f.username}`} className="flex-1 min-w-0 text-sm">
+                      <div className="text-white truncate">{f.display_name}</div>
+                      <div className="text-gray-500 truncate">@{f.username}</div>
                     </Link>
-                    <CloseButton u={f} onDone={changed} />
+                    {f.relationship.you_follow === 'none' ? (
+                      <SmallButton tone="accent" onClick={() => void followBack(f)}>Follow back</SmallButton>
+                    ) : (
+                      <Pill tone={f.relationship.you_follow === 'accepted' ? 'info' : 'muted'}>{f.relationship.you_follow === 'accepted' ? 'Following' : 'Requested'}</Pill>
+                    )}
+                    <button onClick={() => void removeFollower(f)} aria-label={`Remove follower ${f.display_name}`} title="Remove follower" className="text-gray-500 hover:text-red-300 p-1">
+                      <X size={14} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </GlassCard>
+
+          <GlassCard title={`Following (${following.filter((f) => f.status === 'accepted').length})`}>
+            {following.length === 0 ? (
+              <p className="text-sm text-gray-400">Search for a friend's username to follow them.</p>
+            ) : (
+              <ul className="divide-y divide-slate-800" aria-label="Following">
+                {following.map((f) => (
+                  <li key={f.username} className="flex items-center gap-3 py-2">
+                    <Avatar name={f.display_name} username={f.username} />
+                    <Link to={`/u/${f.username}`} className="flex-1 min-w-0 text-sm">
+                      <div className="text-white truncate">{f.display_name}</div>
+                      <div className="text-gray-500 truncate">@{f.username}{f.status !== 'accepted' ? ' · requested' : ''}</div>
+                    </Link>
+                    {f.status === 'accepted' && f.relationship.close && (
+                      <Link to={`/messages/${f.username}`} aria-label={`Message ${f.display_name}`} title="Message" className="p-1.5 rounded-full text-cyan-300 hover:bg-slate-800">
+                        <MessageCircle size={19} />
+                      </Link>
+                    )}
+                    {f.status === 'accepted' && <HeartButton u={f} onDone={changed} />}
+                    <button onClick={() => void unfollow(f)} aria-label={`${f.status === 'accepted' ? 'Unfollow' : 'Cancel request to'} ${f.display_name}`} title={f.status === 'accepted' ? 'Unfollow' : 'Cancel request'} className="text-gray-500 hover:text-red-300 p-1">
+                      <X size={14} />
+                    </button>
                   </li>
                 ))}
               </ul>
             )}
             <p className="text-[11px] text-gray-500 mt-2">
-              Close friends is mutual: either of you can ask, the other accepts, and then you both see each other's main check-in feeling per day (never journals, chats, sessions or anything detailed). Either of you can end it any time.
+              Tap the heart to ask someone to be close friends. When they accept, the heart turns red for both of you: you can message each other and see each other's main check-in feeling per day (never journals, chats with EMORA or anything detailed).
             </p>
-          </GlassCard>
-
-          <GlassCard title="Following">
-            {following.length === 0 ? (
-              <p className="text-sm text-gray-400">Search for a friend's username to follow them.</p>
-            ) : (
-              <ul className="space-y-2">
-                {following.map((f) => (
-                  <li key={f.username} className="flex items-center justify-between gap-2 text-sm">
-                    <Link to={`/u/${f.username}`} className="text-gray-200 truncate">{f.display_name} <span className="text-gray-500">@{f.username}</span></Link>
-                    <span className="flex items-center gap-1">
-                      {f.status === 'accepted' ? <CloseButton u={f} onDone={changed} /> : <Pill tone="muted">requested</Pill>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
           </GlassCard>
         </div>
       </div>

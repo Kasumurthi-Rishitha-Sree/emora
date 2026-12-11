@@ -519,29 +519,63 @@ def friends(page):
     p2.goto(f"{APP}/u/{USERNAME}")
     expect(p2.get_by_text("Follow and be accepted to see habit trends.")).to_be_visible(timeout=10000)
 
-    # Asha accepts the follow request
+    # Asha accepts the follow request, then follows back straight away
     page.goto(f"{APP}/community")
     expect(page.get_by_label(re.compile("1 follow requests"))).to_be_visible(timeout=10000)
     page.get_by_role("button", name="Accept", exact=True).click()
+    expect(page.get_by_text("Nayana now follows you")).to_be_visible(timeout=10000)
+    page.get_by_text("Nayana now follows you").locator("xpath=..").get_by_role("button", name="Follow back").click()
+    expect(page.get_by_text("Follow request sent to Nayana.")).to_be_visible(timeout=10000)
+    followers = page.get_by_role("list", name="Followers")
+    expect(followers.get_by_text("Nayana", exact=True)).to_be_visible()
+    expect(followers.get_by_text("Requested")).to_be_visible()
 
-    # the friend (who started the connection) can ask to be close friends; Asha accepts
+    # the friend accepts Asha's follow-back request
+    p2.goto(f"{APP}/community")
+    p2.get_by_role("button", name="Accept", exact=True).click()
+    expect(p2.get_by_role("list", name="Followers").get_by_text("Following")).to_be_visible(timeout=10000)
+
+    # hearts only in Following: the friend taps the heart; Asha accepts in Requests
     p2.goto(f"{APP}/u/{USERNAME}")
     expect(p2.get_by_test_id("habit-chart-water")).to_be_visible(timeout=10000)
     expect(p2.get_by_text("Only close friends can see a limited mood view.")).to_be_visible()
-    p2.get_by_role("button", name="Add close friend").click()
-    expect(p2.get_by_role("button", name="Close request sent")).to_be_visible(timeout=10000)
+    p2.goto(f"{APP}/community")
+    expect(p2.get_by_role("list", name="Followers").get_by_role("button", name=re.compile("close friends"))).to_have_count(0)
+    following = p2.get_by_role("list", name="Following")
+    following.get_by_role("button", name=re.compile(r"^Add .* to close friends$")).click()
+    expect(following.get_by_role("button", name=re.compile("Close friend request sent"))).to_be_visible(timeout=10000)
     page.goto(f"{APP}/community")
     expect(page.get_by_text("wants to be close friends")).to_be_visible(timeout=10000)
-    page.get_by_role("button", name="Accept close friend").first.click()
+    page.get_by_text("wants to be close friends").locator("xpath=ancestor::li[1]").get_by_role("button", name="Accept").click()
     expect(page.get_by_text(re.compile("are now close friends"))).to_be_visible(timeout=10000)
+    expect(page.get_by_role("list", name="Following").get_by_role("button", name=re.compile("^Close friends with Nayana"))).to_be_visible()
     shot(page, "15-community")
+    p2.goto(f"{APP}/community")
+    expect(p2.get_by_role("list", name="Following").get_by_role("button", name=re.compile("^Close friends with"))).to_be_visible(timeout=10000)
+
+    # close friends can message each other
+    p2.get_by_role("list", name="Following").get_by_role("link", name=re.compile("^Message")).click()
+    expect(p2).to_have_url(re.compile(f"/messages/{USERNAME}$"), timeout=10000)
+    expect(p2.get_by_text("not end-to-end encrypted")).to_be_visible(timeout=10000)
+    p2.get_by_label("Write a message").fill("Good luck with the exam tomorrow!")
+    p2.get_by_role("button", name="Send").click()
+    expect(p2.get_by_role("log", name="Messages").get_by_text("Good luck with the exam tomorrow!")).to_be_visible(timeout=10000)
+    page.goto(f"{APP}/dashboard")
+    expect(page.get_by_label("1 unread messages")).to_be_visible(timeout=40000)
+    page.goto(f"{APP}/messages")
+    page.get_by_role("list", name="Conversations").get_by_role("button", name=re.compile("Nayana")).click()
+    expect(page.get_by_role("log", name="Messages").get_by_text("Good luck with the exam tomorrow!")).to_be_visible(timeout=10000)
+    page.get_by_label("Write a message").fill("Thank you!")
+    page.get_by_role("button", name="Send").click()
+    expect(p2.get_by_role("log", name="Messages").get_by_text("Thank you!")).to_be_visible(timeout=10000)
+    shot(page, "17-messages")
 
     # now both see each other's limited mood view
     page.goto(f"{APP}/u/{friend}")
     expect(page.get_by_text(re.compile("Shared with close friends only"))).to_be_visible(timeout=10000)
     p2.goto(f"{APP}/u/{USERNAME}")
     expect(p2.get_by_text(re.compile("Shared with close friends only"))).to_be_visible(timeout=10000)
-    expect(p2.get_by_role("button", name="Close friends")).to_be_visible()
+    expect(p2.get_by_role("link", name="Message", exact=True)).to_be_visible()
     expect(p2.get_by_text("I'm stressed about my exams")).to_have_count(0)  # no chat or journal text
     p2.screenshot(path=f"{SHOTS}/16-friend-profile.png", full_page=True)
     p2.goto(f"{APP}/community")

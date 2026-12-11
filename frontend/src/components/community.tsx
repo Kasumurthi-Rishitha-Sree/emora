@@ -59,10 +59,23 @@ export const StreakChip = ({ streak }: { streak: Streak }) => (
   </div>
 );
 
-/** Close-friend button that works from either side of a connection. */
-export const CloseButton = ({ u, onDone }: { u: { username: string; relationship: Relationship }; onDone: (msg: string) => void }) => {
+const AVATAR_COLORS = ['#0891b2', '#7c3aed', '#db2777', '#059669', '#d97706', '#2563eb', '#dc2626', '#0d9488'];
+
+/** Round avatar with the first letter of the name. */
+export const Avatar = ({ name, username, size = 36 }: { name: string; username: string; size?: number }) => {
+  let h = 0;
+  for (const ch of username) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return (
+    <span aria-hidden className="inline-flex items-center justify-center rounded-full text-white font-semibold shrink-0 select-none"
+      style={{ width: size, height: size, background: AVATAR_COLORS[h % AVATAR_COLORS.length], fontSize: size * 0.42 }}>
+      {(name.trim()[0] || username[0] || '?').toUpperCase()}
+    </span>
+  );
+};
+
+/** The heart in the Following list: grey = not close, pink outline = request sent, red = close friends (both). */
+export const HeartButton = ({ u, onDone }: { u: { username: string; display_name: string; relationship: Relationship }; onDone: (msg: string) => void }) => {
   const r = u.relationship;
-  if (r.self || !r.connected) return null;
   const run = async (fn: () => Promise<unknown>, msg: string) => {
     try {
       await fn();
@@ -72,33 +85,28 @@ export const CloseButton = ({ u, onDone }: { u: { username: string; relationship
       onDone(e instanceof Error ? e.message : 'Something went wrong.');
     }
   };
-  const base = 'shrink-0 inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full border';
   if (r.close)
     return (
-      <button className={`${base} border-pink-400/60 text-pink-200 bg-pink-500/10`} title="Close friends see each other's limited mood view. Click to end."
-        onClick={() => void run(() => socialApi.endClose(u.username), `You and @${u.username} are no longer close friends.`)}>
-        <Heart size={12} /> Close friends
+      <button aria-label={`Close friends with ${u.display_name}. Remove from close friends`} title="Close friends. Click to remove."
+        onClick={() => void run(() => socialApi.endClose(u.username), `${u.display_name} is no longer a close friend.`)}
+        className="p-1.5 rounded-full hover:bg-red-500/10">
+        <Heart size={20} className="text-red-500" fill="currentColor" />
       </button>
-    );
-  if (r.close_request === 'received')
-    return (
-      <span className="flex gap-1">
-        <button className={`${base} border-pink-400/60 text-pink-200`} onClick={() => void run(() => socialApi.acceptClose(u.username), `You and @${u.username} are now close friends.`)}>
-          <Heart size={12} /> Accept close friend
-        </button>
-        <button className={`${base} border-slate-600 text-gray-400`} onClick={() => void run(() => socialApi.endClose(u.username), 'Request declined.')}>Decline</button>
-      </span>
     );
   if (r.close_request === 'sent')
     return (
-      <button className={`${base} border-slate-600 text-gray-400`} title="Click to cancel" onClick={() => void run(() => socialApi.endClose(u.username), 'Request cancelled.')}>
-        <Heart size={12} /> Close request sent
+      <button aria-label={`Close friend request sent to ${u.display_name}. Cancel`} title="Request sent. Click to cancel."
+        onClick={() => void run(() => socialApi.endClose(u.username), 'Close friend request cancelled.')}
+        className="p-1.5 rounded-full hover:bg-slate-800">
+        <Heart size={20} className="text-pink-400 animate-pulse" />
       </button>
     );
   return (
-    <button className={`${base} border-slate-600 text-gray-300 hover:border-pink-400/60`}
-      onClick={() => void run(() => socialApi.requestClose(u.username), `Close friend request sent to @${u.username}. If they accept, you'll both see each other's limited mood view.`)}>
-      <Heart size={12} /> Add close friend
+    <button aria-label={`Add ${u.display_name} to close friends`} title={r.close_request === 'received' ? 'They asked you already. Click to accept.' : 'Add to close friends'}
+      onClick={() => void run(() => socialApi.requestClose(u.username),
+        r.close_request === 'received' ? `You and ${u.display_name} are now close friends.` : `Close friend request sent to ${u.display_name}.`)}
+      className="p-1.5 rounded-full hover:bg-slate-800">
+      <Heart size={20} className="text-gray-500 hover:text-pink-400" />
     </button>
   );
 };

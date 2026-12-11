@@ -101,6 +101,18 @@ class CloseFriendship(Base):
     __table_args__ = (UniqueConstraint("user_a", "user_b", name="uq_close_pair"),)
 
 
+class DirectMessage(Base):
+    """A message between two close friends. Stored on the EMORA server (not end-to-end encrypted)."""
+
+    __tablename__ = "direct_messages"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    sender_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    recipient_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class XPEvent(Base):
     """XP ledger. `key` makes awards idempotent (e.g. checkin:2026-12-11)."""
 

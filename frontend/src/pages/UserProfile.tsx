@@ -1,19 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Heart, Lock } from 'lucide-react';
-import { Notice } from '../components/ui';
+import { Heart, Lock, MessageCircle } from 'lucide-react';
 import { socialApi, type Profile } from '../api/community';
 import { errorMessage } from '../api/client';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { GlassCard, PageShell, Pill, SmallButton } from '../components/ui';
-import { BadgeGrid, CloseButton, HabitCharts, LevelRing, MoodStrip, StreakChip, XpBar } from '../components/community';
+import { Avatar, BadgeGrid, HabitCharts, LevelRing, MoodStrip, StreakChip, XpBar } from '../components/community';
 
 export const UserProfile = () => {
   const { username = '' } = useParams();
   const [p, setP] = useState<Profile | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -44,14 +42,24 @@ export const UserProfile = () => {
         ) : (
           <div className="flex items-center gap-2">
             {r.follows_you && <Pill>follows you</Pill>}
-            <CloseButton u={p} onDone={(m) => { setNotice(m); load(); }} />
+            {r.close && (
+              <>
+                <span className="inline-flex items-center gap-1 text-xs text-red-300"><Heart size={14} className="text-red-500" fill="currentColor" /> Close friends</span>
+                <Link to={`/messages/${p.username}`} className="inline-flex items-center gap-1 text-sm px-3 py-1.5 rounded-lg border border-cyan-400/50 text-cyan-200 hover:bg-cyan-500/10">
+                  <MessageCircle size={15} /> Message
+                </Link>
+              </>
+            )}
             <SmallButton tone={r.you_follow === 'none' ? 'accent' : 'default'} onClick={() => void act()}>
               {r.you_follow === 'none' ? (r.follows_you ? 'Follow back' : 'Follow') : r.you_follow === 'pending' ? 'Requested (cancel)' : 'Unfollow'}
             </SmallButton>
           </div>
         )
       }>
-      {notice && <div className="mb-4"><Notice>{notice}</Notice></div>}
+      <div className="flex items-center gap-3 mb-4 -mt-2">
+        <Avatar name={p.display_name} username={p.username} size={48} />
+        <span className="text-sm text-gray-400">Level {p.level_info.level} · {p.badges.length} badges</span>
+      </div>
       <div className="grid lg:grid-cols-3 gap-6">
         <GlassCard title="Progress" className="lg:col-span-2">
           <div className="flex flex-wrap items-center gap-4 mb-4">

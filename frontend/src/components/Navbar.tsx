@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { Home, Brain, BarChart3, LogIn, LayoutDashboard, BookOpen, Leaf, LifeBuoy, Settings, ShieldAlert, Droplet, Users } from 'lucide-react';
+import { Home, Brain, BarChart3, LogIn, LayoutDashboard, BookOpen, Leaf, LifeBuoy, Settings, ShieldAlert, Droplet, Users, MessageCircle } from 'lucide-react';
 import { socialApi } from '../api/community';
 import { motion } from 'framer-motion';
 import { useTheme } from '../context/ThemeContext';
@@ -15,6 +15,7 @@ const privateItems = [
   { path: '/wellness', label: 'Wellness', icon: Leaf },
   { path: '/habits', label: 'Habits', icon: Droplet },
   { path: '/community', label: 'Community', icon: Users },
+  { path: '/messages', label: 'Messages', icon: MessageCircle },
   { path: '/consultation', label: 'Support', icon: LifeBuoy },
 ];
 const iconOnly = new Set(['/', '/settings']);
@@ -24,12 +25,21 @@ export const Navbar = () => {
   const { colors } = useTheme();
   const { isAuthenticated, user, logout } = useAuth();
   const [requests, setRequests] = useState(0);
+  const [unread, setUnread] = useState(0);
   useEffect(() => {
     if (!isAuthenticated) return;
-    const refresh = () => socialApi.me().then((m) => setRequests(m.counts.requests + m.counts.close_requests)).catch(() => undefined);
+    const refresh = () =>
+      socialApi.me().then((m) => {
+        setRequests(m.counts.requests + m.counts.close_requests);
+        setUnread(m.counts.unread_messages);
+      }).catch(() => undefined);
     refresh();
+    const t = setInterval(refresh, 30000);
     window.addEventListener('emora:social-changed', refresh);
-    return () => window.removeEventListener('emora:social-changed', refresh);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('emora:social-changed', refresh);
+    };
   }, [isAuthenticated, location.pathname]);
 
   const getBorderColor = () => {
@@ -107,6 +117,11 @@ export const Navbar = () => {
                     {item.path === '/community' && requests > 0 && (
                       <span className="absolute -top-2 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-pink-500 text-white text-[10px] leading-4 text-center" aria-label={`${requests} follow requests`}>
                         {requests}
+                      </span>
+                    )}
+                    {item.path === '/messages' && unread > 0 && (
+                      <span className="absolute -top-2 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4 text-center" aria-label={`${unread} unread messages`}>
+                        {unread}
                       </span>
                     )}
                   </span>

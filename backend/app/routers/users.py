@@ -13,6 +13,7 @@ from app.models import (
     AuditLog,
     CheckIn,
     CloseFriendship,
+    DirectMessage,
     Conversation,
     EmergencyEvent,
     Follow,
@@ -136,6 +137,11 @@ def export_my_data(user: User = Depends(get_current_user), db: Session = Depends
                               for c in db.scalars(select(CloseFriendship).where(
                                   (CloseFriendship.user_a == user.id) | (CloseFriendship.user_b == user.id)))],
         },
+        "messages": [{"with": m.recipient_id if m.sender_id == user.id else m.sender_id,
+                      "sent_by_you": m.sender_id == user.id, "body": m.body, "at": iso(m.created_at)}
+                     for m in db.scalars(select(DirectMessage).where(
+                         (DirectMessage.sender_id == user.id) | (DirectMessage.recipient_id == user.id))
+                         .order_by(DirectMessage.created_at))],
         "habits": [{"kind": h.kind, "value": h.value, "label": h.label, "day": h.day, "created_at": iso(h.created_at)}
                    for h in rows(HabitLog, HabitLog.created_at)],
         "xp": [{"source": x.source, "amount": x.amount, "day": x.day} for x in rows(XPEvent, XPEvent.created_at)],
@@ -156,6 +162,7 @@ def delete_account(body: DeleteAccountIn, user: User = Depends(get_current_user)
                   InterventionInteraction, EmergencyEvent, TrustedContact):
         for obj in db.scalars(select(model).where(model.user_id == uid)):
             db.delete(obj)
+    db.execute(delete(DirectMessage).where((DirectMessage.sender_id == uid) | (DirectMessage.recipient_id == uid)))
     db.execute(delete(CloseFriendship).where((CloseFriendship.user_a == uid) | (CloseFriendship.user_b == uid)))
     for model in (HabitLog, XPEvent, UserBadge, WellbeingAlert):
         db.execute(delete(model).where(model.user_id == uid))

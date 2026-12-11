@@ -26,7 +26,7 @@ from app.core.ratelimit import limiter
 from app.core.timeutil import as_utc, safe_zone
 from app.db import get_db
 from app.deps import get_current_user
-from app.models import CheckIn, CloseFriendship, Follow, User, XPEvent, utcnow
+from app.models import CheckIn, CloseFriendship, DirectMessage, Follow, User, XPEvent, utcnow
 from app.services import gamification as game
 from app.services import habits as habit_svc
 from app.services.audit import audit
@@ -176,6 +176,8 @@ def _me_out(db: Session, user: User) -> dict:
         "close": db.scalar(select(func.count(CloseFriendship.id)).where(
             CloseFriendship.status == "accepted",
             or_(CloseFriendship.user_a == user.id, CloseFriendship.user_b == user.id))) or 0,
+        "unread_messages": db.scalar(select(func.count(DirectMessage.id)).where(
+            DirectMessage.recipient_id == user.id, DirectMessage.read_at.is_(None))) or 0,
         "close_requests": db.scalar(select(func.count(CloseFriendship.id)).where(
             CloseFriendship.status == "pending", CloseFriendship.requested_by != user.id,
             or_(CloseFriendship.user_a == user.id, CloseFriendship.user_b == user.id))) or 0,

@@ -175,3 +175,19 @@ users ─┬─< journal_entries ─< journal_analyses ─< emotion_corrections
 * **Contacts → SOS**: only `verified` + `notify_enabled` contacts are alerted. Confirmation is by an emailed link (confirm/decline), and a changed email address must be confirmed again.
 * **SOS → maps/email**: the location becomes a plain Google Maps link (no API key). Email goes through the provider abstraction. Maps are never required for sending.
 * **SOS status → frontend**: from notification rows via polling; every status text matches what actually happened.
+
+## Connections and close-friend messages (v17)
+
+- Instagram-style flow. To follow someone you send a request, and it counts once they accept. After you accept a request, a "Follow back" button appears.
+- The Followers list shows each person's initial avatar, their follow state, and a remove button.
+- The Following list is the only place with a heart.
+  - Grey heart: tap it to send a close-friend request.
+  - Pink, pulsing heart: your request is pending. Tap it to cancel.
+  - Red heart: you are close friends, and the heart is red on both sides. Tap it to end the close friendship.
+- Incoming close-friend requests appear only in Requests, with Accept and Decline.
+- Close friends can message each other through `/api/messages`.
+  - Messages are stored on the server. They are not end-to-end encrypted, and the UI says so.
+  - The UI checks for new messages every 4 seconds.
+  - If the close friendship ends, the chat history stays readable but sending is blocked.
+  - If a message contains crisis language, the sender sees helplines. The recipient gets a gentle prompt to check on their friend, with emergency numbers.
+- Migration `bbd6a9441e74` creates `direct_messages` and clears all existing follows and close friendships, so everyone starts fresh.
