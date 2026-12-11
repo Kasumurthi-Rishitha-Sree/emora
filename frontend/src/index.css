@@ -1,35 +1,100 @@
+@import './theme-palette.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* ------------------------------------------------------------------ soft glass theme */
+:root {
+  --page: 245 244 250;
+  --glass: rgba(255, 255, 255, 0.62);
+  --glass-strong: rgba(255, 255, 255, 0.82);
+  --glass-border: rgba(120, 112, 170, 0.16);
+  --shadow-soft: 0 1px 2px rgba(40, 32, 90, 0.04), 0 8px 24px rgba(40, 32, 90, 0.06);
+  --shadow-lift: 0 2px 4px rgba(40, 32, 90, 0.05), 0 16px 40px rgba(40, 32, 90, 0.10);
+  --blob-1: rgba(167, 152, 255, 0.40);
+  --blob-2: rgba(255, 186, 160, 0.38);
+  --blob-3: rgba(140, 222, 200, 0.34);
+  color-scheme: light;
+}
+.dark {
+  --page: 14 13 30;
+  --glass: rgba(30, 28, 58, 0.55);
+  --glass-strong: rgba(34, 32, 64, 0.80);
+  --glass-border: rgba(190, 184, 255, 0.10);
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.25), 0 10px 30px rgba(0, 0, 0, 0.25);
+  --shadow-lift: 0 2px 6px rgba(0, 0, 0, 0.3), 0 18px 44px rgba(0, 0, 0, 0.35);
+  --blob-1: rgba(120, 104, 255, 0.30);
+  --blob-2: rgba(236, 110, 170, 0.18);
+  --blob-3: rgba(64, 196, 170, 0.18);
+  color-scheme: dark;
+}
+
 @layer base {
   body {
-    @apply bg-slate-950 text-white;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: rgb(var(--page));
+    color: rgb(var(--c-n-100));
+    font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
+  /* soft colour clouds behind the frosted glass */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: -10%;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(38% 42% at 12% 8%, var(--blob-1), transparent 70%),
+      radial-gradient(34% 40% at 92% 18%, var(--blob-2), transparent 70%),
+      radial-gradient(40% 44% at 70% 95%, var(--blob-3), transparent 70%);
+    filter: blur(20px);
+  }
+  ::selection { background: rgb(var(--c-a-500) / 0.25); }
+  :focus-visible { outline: 2px solid rgb(var(--c-a-500)); outline-offset: 2px; }
 }
 
 @layer components {
   .glass {
-    @apply bg-slate-900/60 backdrop-blur-md border border-cyan-500/30;
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
   }
-  
-  .neon-border {
-    @apply border border-cyan-500/30 shadow-[0_0_10px_rgba(0,255,255,0.3)];
+  .glass-strong {
+    background: var(--glass-strong);
+    border: 1px solid var(--glass-border);
+    backdrop-filter: blur(22px) saturate(150%);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
   }
-  
+  .neon-border { border: 1px solid var(--glass-border); }
   .neon-button {
-    @apply px-6 py-3 bg-transparent border-2 border-cyan-400 text-cyan-400 
-           rounded-lg font-semibold transition-all duration-300
-           hover:bg-cyan-400/10 hover:shadow-[0_0_20px_rgba(0,255,255,0.5)] hover:scale-105
-           active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply px-6 py-3 rounded-xl font-semibold transition-all duration-200 bg-cyan-500 text-onaccent
+           hover:bg-cyan-600 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-50 disabled:cursor-not-allowed;
+    box-shadow: var(--shadow-soft);
   }
-  
-  .neon-button-active {
-    @apply bg-cyan-400/20 border-cyan-400 shadow-[0_0_20px_rgba(0,255,255,0.5)];
-  }
-  
-  .card-glow {
-    @apply glass rounded-2xl p-6 shadow-[0_0_20px_rgba(0,255,255,0.2)] hover:shadow-[0_0_30px_rgba(0,255,255,0.3)] transition-shadow duration-300;
-  }
+  .neon-button-active { @apply ring-2 ring-cyan-400/50; }
+  .card-glow { @apply glass rounded-2xl p-6 transition-shadow duration-300; box-shadow: var(--shadow-soft); }
+  .card-glow:hover { box-shadow: var(--shadow-lift); }
+}
+
+/* the existing pages use bg-slate-900/xx + backdrop-blur for cards: make those the soft glass too */
+.backdrop-blur-md, .backdrop-blur-sm, .backdrop-blur-lg, .backdrop-blur {
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+/* charts follow the theme */
+.recharts-cartesian-grid line { stroke: rgb(var(--c-n-700)); }
+.recharts-text { fill: rgb(var(--c-n-400)); }
+.recharts-default-tooltip {
+  background: var(--glass-strong) !important;
+  border: 1px solid var(--glass-border) !important;
+  border-radius: 12px;
+  backdrop-filter: blur(12px);
+  color: rgb(var(--c-n-100));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

@@ -3,67 +3,60 @@ import type { useTheme } from '../context/ThemeContext';
 type Colors = ReturnType<typeof useTheme>['colors'];
 
 /** Helpers that reproduce the existing inline theme styling used across the original pages. */
-export const accentHex = (c: Colors) =>
-  c.primaryText.includes('cyan') ? '#22d3ee' : c.primaryText.includes('green') ? '#4ade80' : '#a78bfa';
+/* eslint-disable @typescript-eslint/no-unused-vars */
+// The soft theme uses one accent that adapts to light and dark mode (CSS variables from theme-palette.css).
+export const accentHex = (_c?: Colors) => 'rgb(var(--c-a-400))';
 
-export const borderRgba = (c: Colors, alpha = 0.3) =>
-  c.primaryBorder.includes('cyan')
-    ? `rgba(6, 182, 212, ${alpha})`
-    : c.primaryBorder.includes('green')
-      ? `rgba(34, 197, 94, ${alpha})`
-      : `rgba(168, 85, 247, ${alpha})`;
+export const borderRgba = (_c?: Colors, _alpha = 0.3) => 'var(--glass-border)';
 
-export const glow = (c: Colors, alpha: string) => c.primaryGlow.replace('0.5', alpha);
+export const glow = (_c?: Colors, _alpha?: string) => 'transparent';
 
-export const gradient = (c: Colors) =>
-  c.primaryText.includes('cyan')
-    ? 'linear-gradient(to right, #22d3ee, #3b82f6)'
-    : c.primaryText.includes('green')
-      ? 'linear-gradient(to right, #4ade80, #10b981)'
-      : 'linear-gradient(to right, #a78bfa, #ec4899)';
+export const gradient = (_c?: Colors) => 'linear-gradient(to right, rgb(var(--c-a-500)), rgb(var(--c-pink-400)))';
+
+/* eslint-enable @typescript-eslint/no-unused-vars */
 
 export const EMOTION_COLORS: Record<string, string> = {
-  happy: '#00ff88',
-  joyful: '#00ff88',
-  content: '#34d399',
-  calm: '#22d3ee',
-  relieved: '#5eead4',
-  grateful: '#a3e635',
-  hopeful: '#86efac',
-  proud: '#facc15',
-  excited: '#fbbf24',
-  loved: '#f472b6',
-  sad: '#0088ff',
-  lonely: '#60a5fa',
-  disappointed: '#818cf8',
-  grieving: '#6366f1',
-  hurt: '#a78bfa',
-  anxious: '#f59e0b',
-  worried: '#fb923c',
-  afraid: '#f97316',
-  fear: '#f97316',
-  overwhelmed: '#ef4444',
-  stressed: '#f43f5e',
-  nervous: '#fdba74',
-  angry: '#ff0088',
-  frustrated: '#e11d48',
-  irritated: '#fb7185',
-  resentful: '#be123c',
-  ashamed: '#c084fc',
-  guilty: '#d8b4fe',
-  embarrassed: '#f0abfc',
-  confused: '#94a3b8',
-  numb: '#64748b',
-  tired: '#a8a29e',
-  bored: '#9ca3af',
-  neutral: '#888888',
-  disgust: '#84cc16',
-  surprise: '#e879f9',
+  happy: '#34c38f',
+  joyful: '#34c38f',
+  content: '#3fb68b',
+  calm: '#6c8cf5',
+  relieved: '#4fb8b0',
+  grateful: '#8cbf4a',
+  hopeful: '#5fbf7f',
+  proud: '#e0a83a',
+  excited: '#ef9a3c',
+  loved: '#e57aa8',
+  sad: '#5b8def',
+  lonely: '#6f9be8',
+  disappointed: '#8189e6',
+  grieving: '#7067d6',
+  hurt: '#9b83e0',
+  anxious: '#e8a23a',
+  worried: '#ee9455',
+  afraid: '#e9824a',
+  fear: '#e9824a',
+  overwhelmed: '#e0605a',
+  stressed: '#e46a7d',
+  nervous: '#e9a066',
+  angry: '#e0567f',
+  frustrated: '#d65c6c',
+  irritated: '#e57f8c',
+  resentful: '#b84a62',
+  ashamed: '#a67fd9',
+  guilty: '#b496dd',
+  embarrassed: '#cf8fd6',
+  confused: '#8e95a8',
+  numb: '#7a8195',
+  tired: '#998f8a',
+  bored: '#8f94a0',
+  neutral: '#8a8a99',
+  disgust: '#88a83f',
+  surprise: '#c77ad6',
 };
 
 export const emotionColor = (e: string) => EMOTION_COLORS[e] || '#94a3b8';
 
-export const VALENCE_COLORS = { pleasant: '#00ff88', unpleasant: '#ff0088', other: '#888888' };
+export const VALENCE_COLORS = { pleasant: '#34c38f', unpleasant: '#e0567f', other: '#8a8a99' };
 
 export const fmtDate = (iso: string | null | undefined, opts: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }) => {
   if (!iso) return '-';

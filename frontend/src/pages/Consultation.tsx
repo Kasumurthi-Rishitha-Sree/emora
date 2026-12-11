@@ -61,7 +61,7 @@ export const Consultation = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-900 via-slate-950 to-black p-4">
+    <div className="min-h-screen p-4">
       <div className="container mx-auto max-w-7xl">
         <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="mb-8">
           <h1 className="text-4xl font-bold mb-4 text-cyan-400">Professional Support</h1>
@@ -141,7 +141,7 @@ export const Consultation = () => {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: Math.min(idx, 8) * 0.05 }}
-                className="bg-slate-900/60 backdrop-blur-md border border-cyan-500/30 rounded-2xl p-6 shadow-[0_0_20px_rgba(0,255,255,0.2)]"
+                className="bg-slate-900/60 backdrop-blur-md border border-cyan-500/30 rounded-2xl p-6 shadow-soft"
               >
                 <div className="flex items-center gap-4 mb-4">
                   <div className="w-14 h-14 shrink-0 rounded-full bg-cyan-500/20 flex items-center justify-center border border-cyan-500/50">
@@ -201,7 +201,7 @@ export const Consultation = () => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-slate-900/60 backdrop-blur-md border border-red-500/30 rounded-2xl p-8 shadow-[0_0_20px_rgba(255,0,0,0.2)]"
+          className="bg-slate-900/60 backdrop-blur-md border border-red-500/30 rounded-2xl p-8 shadow-soft"
         >
           <h2 className="text-2xl font-semibold mb-6 text-red-400">Helplines</h2>
           <div className="grid md:grid-cols-3 gap-4">

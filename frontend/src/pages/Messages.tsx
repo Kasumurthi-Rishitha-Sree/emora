@@ -106,7 +106,7 @@ export const Messages = () => {
                         {c.last ? `${c.last.mine ? 'You: ' : ''}${c.last.body}` : 'Say hi'}
                       </span>
                     </span>
-                    {c.unread > 0 && <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-pink-500 text-white text-xs leading-5 text-center">{c.unread}</span>}
+                    {c.unread > 0 && <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-pink-500 text-onaccent text-xs leading-5 text-center">{c.unread}</span>}
                   </button>
                 </li>
               ))}
@@ -128,9 +128,9 @@ export const Messages = () => {
                 {thread?.items.length === 0 && <p className="text-sm text-gray-500 text-center mt-6">No messages yet. Say hi!</p>}
                 {thread?.items.map((m) => (
                   <div key={m.id} className={`flex ${m.mine ? 'justify-end' : 'justify-start'}`}>
-                    <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm ${m.mine ? 'bg-cyan-600/80 text-white rounded-br-sm' : 'bg-slate-800 text-gray-100 rounded-bl-sm'}`}>
+                    <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm ${m.mine ? 'bg-cyan-500 text-onaccent rounded-br-sm' : 'bg-slate-800 text-gray-100 rounded-bl-sm'}`}>
                       <div className="whitespace-pre-wrap break-words">{m.body}</div>
-                      <div className={`text-[10px] mt-0.5 ${m.mine ? 'text-cyan-100/70 text-right' : 'text-gray-500'}`}>
+                      <div className={`text-[10px] mt-0.5 ${m.mine ? 'text-onaccent/75 text-right' : 'text-gray-500'}`}>
                         {time(m.created_at)}{m.mine && m.read ? ' · seen' : ''}
                       </div>
                     </div>
@@ -151,7 +151,7 @@ export const Messages = () => {
                 <form className="flex gap-2 p-3 border-t border-slate-800" onSubmit={(e) => { e.preventDefault(); void send(); }}>
                   <input value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} placeholder="Message…" aria-label="Write a message"
                     className="flex-1 bg-slate-800/60 border border-slate-700 rounded-full px-4 py-2 text-sm text-white focus:outline-none focus:border-cyan-400" />
-                  <button type="submit" disabled={sending || !text.trim()} aria-label="Send" className="rounded-full p-2.5 bg-cyan-600 text-white disabled:opacity-40">
+                  <button type="submit" disabled={sending || !text.trim()} aria-label="Send" className="rounded-full p-2.5 bg-cyan-600 text-onaccent disabled:opacity-40">
                     <Send size={16} />
                   </button>
                 </form>

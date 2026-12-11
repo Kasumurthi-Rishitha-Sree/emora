@@ -98,7 +98,7 @@ export const Dashboard = () => {
                   <BarChart data={data.week.timeline}>
                     <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickFormatter={(d) => d.slice(5)} />
                     <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
-                    <Tooltip contentStyle={{ backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: 8 }} />
+                    <Tooltip contentStyle={{ backgroundColor: 'var(--glass-strong)', border: '1px solid var(--glass-border)', borderRadius: 12, color: 'rgb(var(--c-n-100))', backdropFilter: 'blur(12px)' }} />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
                     <Bar dataKey="pleasant" stackId="a" fill={VALENCE_COLORS.pleasant} maxBarSize={48} />
                     <Bar dataKey="unpleasant" stackId="a" fill={VALENCE_COLORS.unpleasant} maxBarSize={48} />

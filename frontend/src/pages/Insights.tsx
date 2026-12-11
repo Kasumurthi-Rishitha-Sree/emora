@@ -15,7 +15,7 @@ const fmtDay = (iso: string, long = false) => {
   const d = new Date(`${iso}T00:00:00`);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, long ? { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
 };
-const tooltipStyle = { backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: 8, color: '#fff' };
+const tooltipStyle = { backgroundColor: 'var(--glass-strong)', border: '1px solid var(--glass-border)', borderRadius: 12, color: 'rgb(var(--c-n-100))', backdropFilter: 'blur(12px)' };
 
 const FrequencyChart = ({ data }: { data: EmotionCount[] }) => (
   <div className="h-56">
@@ -137,7 +137,7 @@ export const Insights = () => {
               <div className="h-64">
                 <ResponsiveContainer>
                   <BarChart data={data.timeline}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <CartesianGrid strokeDasharray="3 3" />
                     <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickFormatter={(d) => d.slice(5)} />
                     <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
                     <Tooltip contentStyle={tooltipStyle} />
@@ -169,7 +169,7 @@ export const Insights = () => {
               <div className="h-72" data-testid="emotion-trends">
                 <ResponsiveContainer>
                   <LineChart data={data.emotion_lines.days}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <CartesianGrid strokeDasharray="3 3" />
                     <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickFormatter={(d) => fmtDay(d)} />
                     <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
                     <Tooltip contentStyle={tooltipStyle} labelFormatter={(d) => fmtDay(String(d), true)} />

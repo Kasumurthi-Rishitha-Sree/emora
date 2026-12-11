@@ -26,8 +26,8 @@ export const LevelRing = ({ level, progress, size = 72 }: { level: number; progr
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }} aria-label={`Level ${level}`}>
       <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} stroke="#1e293b" strokeWidth={6} fill="none" />
-        <circle cx={size / 2} cy={size / 2} r={r} stroke="#22d3ee" strokeWidth={6} fill="none" strokeLinecap="round"
+        <circle cx={size / 2} cy={size / 2} r={r} style={{ stroke: 'rgb(var(--c-n-700))' }} strokeWidth={6} fill="none" />
+        <circle cx={size / 2} cy={size / 2} r={r} style={{ stroke: 'rgb(var(--c-a-500))' }} strokeWidth={6} fill="none" strokeLinecap="round"
           strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(0, Math.min(1, progress)))} />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -66,7 +66,7 @@ export const Avatar = ({ name, username, size = 36 }: { name: string; username: 
   let h = 0;
   for (const ch of username) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return (
-    <span aria-hidden className="inline-flex items-center justify-center rounded-full text-white font-semibold shrink-0 select-none"
+    <span aria-hidden className="inline-flex items-center justify-center rounded-full text-onaccent font-semibold shrink-0 select-none"
       style={{ width: size, height: size, background: AVATAR_COLORS[h % AVATAR_COLORS.length], fontSize: size * 0.42 }}>
       {(name.trim()[0] || username[0] || '?').toUpperCase()}
     </span>
@@ -163,10 +163,10 @@ export const HabitCharts = ({ series, compact = false }: { series: HabitSeries; 
               <div className="h-32">
                 <ResponsiveContainer>
                   <LineChart data={h.points}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <CartesianGrid strokeDasharray="3 3" />
                     <XAxis dataKey="date" tickFormatter={fmt} stroke="#64748b" fontSize={10} minTickGap={20} />
                     <YAxis stroke="#64748b" fontSize={10} width={36} />
-                    <Tooltip contentStyle={{ backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: 8, color: '#fff', fontSize: 12 }}
+                    <Tooltip contentStyle={{ backgroundColor: 'var(--glass-strong)', border: '1px solid var(--glass-border)', borderRadius: 12, color: 'rgb(var(--c-n-100))', backdropFilter: 'blur(12px)', fontSize: 12 }}
                       labelFormatter={(d) => fmt(String(d))} formatter={(v) => [`${v} ${meta.unit}`, meta.label]} />
                     {goal && <ReferenceLine y={goal} stroke={meta.color} strokeDasharray="4 4" strokeOpacity={0.6} />}
                     {k === 'sleep' && <ReferenceLine y={series.goals.sleep_min} stroke={meta.color} strokeDasharray="4 4" strokeOpacity={0.5} />}

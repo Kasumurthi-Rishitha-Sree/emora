@@ -201,3 +201,11 @@ Habit XP is recalculated for the whole day each time a habit is logged or delete
 - Caffeine: up to 400 mg = 5, 401-600 mg = -5, over 600 mg = -10.
 - Logging any habit adds 5.
 - Penalties are capped at -15 a day and are stored as one `habit_penalty` ledger row. Only positive XP counts toward the 150/day cap, and the level never drops below 1.
+
+## Soft glass theme (frontend-redesign branch)
+
+- Light and dark modes. The choice is stored in localStorage `emora-mode` (light/dark/system), and the `dark` class is set before first paint in index.html.
+- Every Tailwind colour class (slate, gray, cyan, red, ...) resolves to CSS variables from `src/theme-palette.css`, which `theme-colors.cjs` generates. In light mode the light text shades flip to dark ones, so the existing pages read correctly without rewriting each class.
+- `text-onaccent` keeps text white on solid coloured buttons in both modes.
+- Frosted cards use `.glass` / `.glass-strong`, with colour clouds behind the page (body::before). The Plus Jakarta Sans font is bundled with the app.
+- Navigation is a labelled sidebar on large screens and a slide-out menu on phones.

@@ -50,7 +50,7 @@ export const BreathingExercise = ({ cycles = 6, onDone }: { cycles?: number; onD
       <motion.div
         animate={{ scale: finished ? 1 : PHASES[phase].scale }}
         transition={{ duration: PHASES[phase].secs, ease: 'easeInOut' }}
-        className="w-40 h-40 rounded-full border-4 border-cyan-400/70 bg-cyan-400/10 flex items-center justify-center shadow-[0_0_40px_rgba(0,255,255,0.3)]"
+        className="w-40 h-40 rounded-full border-4 border-cyan-400/70 bg-cyan-400/10 flex items-center justify-center shadow-soft"
       >
         <div className="text-center" aria-live="polite">
           <div className="text-lg text-white">{finished ? 'Well done' : PHASES[phase].label}</div>

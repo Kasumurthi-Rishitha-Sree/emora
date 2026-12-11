@@ -303,7 +303,7 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable, onUserMessage, 
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             className={`p-3 rounded-lg ${msg.role === 'user' ? `bg-${colors.primary}/20 border ml-auto max-w-[80%]` : 'bg-slate-800/50 border border-slate-700 max-w-[90%]'}`}
-            style={msg.role === 'user' ? { borderColor: colors.primaryGlow } : {}}
+            style={msg.role === 'user' ? { borderColor: 'var(--glass-border)' } : {}}
           >
             <div className="text-xs text-gray-400 mb-1">
               {msg.role === 'user' ? 'You' : 'EMORA'}

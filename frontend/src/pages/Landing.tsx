@@ -1,193 +1,68 @@
 import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { Info } from 'lucide-react';
-import { useTheme, ThemeColor } from '../context/ThemeContext';
+import { ArrowRight, BookOpen, Brain, Droplet, HeartHandshake, ShieldCheck, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+
+const FEATURES = [
+  { icon: Sparkles, title: 'Daily check-ins', text: 'Name how you feel in a few taps and watch your patterns over time.', tint: 'bg-cyan-500/15 text-cyan-300' },
+  { icon: BookOpen, title: 'Private journal', text: 'Write freely. EMORA reflects back gently and keeps your words private.', tint: 'bg-pink-500/15 text-pink-300' },
+  { icon: Brain, title: 'Live sessions', text: 'Talk hands-free with a companion that listens to your voice and expression.', tint: 'bg-purple-500/15 text-purple-300' },
+  { icon: Droplet, title: 'Healthy habits', text: 'Water, sleep, movement and caffeine, with XP for getting closer to healthy goals.', tint: 'bg-emerald-500/15 text-emerald-300' },
+  { icon: HeartHandshake, title: 'Close friends', text: 'Cheer each other on, share a little of your day and message the people you trust.', tint: 'bg-amber-500/15 text-amber-300' },
+  { icon: ShieldCheck, title: 'Help when it matters', text: 'One tap SOS alerts your trusted contacts, with helplines always in reach.', tint: 'bg-red-500/15 text-red-300' },
+];
 
 export const Landing = () => {
   const navigate = useNavigate();
-  const { theme, colors, setTheme } = useTheme();
   const { isAuthenticated } = useAuth();
-
-  const colorTemplates: { name: string; theme: ThemeColor; color: string; glow: string }[] = [
-    { name: 'Cyan', theme: 'cyan', color: 'bg-cyan-400', glow: 'rgba(0,255,255,0.8)' },
-    { name: 'Green', theme: 'green', color: 'bg-green-400', glow: 'rgba(0,255,150,0.8)' },
-    { name: 'Purple', theme: 'purple', color: 'bg-purple-400', glow: 'rgba(168,85,247,0.8)' },
-  ];
+  const go = () => navigate(isAuthenticated ? '/dashboard' : '/login');
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-900 via-slate-950 to-black relative overflow-hidden">
-      <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxwYXRoIGQ9Ik0zNiAzNGMwIDIuMjA5LTEuNzkxIDQtNCA0cy00LTEuNzkxLTQtNCAxLjc5MS00IDQtNCA0IDEuNzkxIDQgNHoiIGZpbGw9IiMwMGFhZmYiIG9wYWNpdHk9IjAuMSIvPjwvZz48L3N2Zz4=')] opacity-20"></div>
-      
-      <div className="container mx-auto px-4 py-16 relative z-10">
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-center mb-20"
-        >
-          <h1 className="text-7xl font-bold mb-8 text-white tracking-tight">
-            EMOTIONAL INTELLIGENCE SYSTEM
+    <div className="min-h-screen">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 py-16 sm:py-24">
+        <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} className="text-center max-w-3xl mx-auto">
+          <span className="inline-flex items-center gap-2 glass rounded-full px-4 py-1.5 text-sm text-gray-300 shadow-soft">
+            <span className="h-2 w-2 rounded-full bg-emerald-400" /> Your emotional wellness companion
+          </span>
+          <h1 className="mt-6 text-4xl sm:text-6xl font-bold tracking-tight text-gray-50 leading-[1.1]">
+            Understand how you feel,{' '}
+            <span className="bg-gradient-to-r from-cyan-500 via-purple-500 to-pink-500 bg-clip-text text-transparent">one gentle step at a time.</span>
           </h1>
-          
-          <motion.button
-            onClick={() => navigate(isAuthenticated ? '/dashboard' : '/login')}
-            className="px-12 py-6 text-white text-xl font-bold rounded-full transition-all duration-300 hover:scale-105"
-            style={{
-              background: theme === 'cyan' 
-                ? 'linear-gradient(to right, #22d3ee, #3b82f6)'
-                : theme === 'green'
-                ? 'linear-gradient(to right, #4ade80, #10b981)'
-                : 'linear-gradient(to right, #a78bfa, #ec4899)',
-              boxShadow: `0 0 30px ${colors.primaryGlow}`,
-            }}
-            whileHover={{
-              boxShadow: `0 0 40px ${colors.primaryGlowHover}`,
-            }}
-            animate={{
-              boxShadow: [
-                `0 0 30px ${colors.primaryGlow}`,
-                `0 0 40px ${colors.primaryGlowHover}`,
-                `0 0 30px ${colors.primaryGlow}`,
-              ],
-            }}
-            transition={{ duration: 2, repeat: Infinity }}
-          >
-            START ANALYSIS
-          </motion.button>
-        </motion.div>
-
-        <div className="grid md:grid-cols-2 gap-8 max-w-4xl mx-auto mb-16">
-          <motion.div
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            className="bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6 transition-all duration-300"
-            style={{
-              borderColor: colors.primaryBorder.includes('cyan') ? 'rgba(6, 182, 212, 0.3)' : colors.primaryBorder.includes('green') ? 'rgba(34, 197, 94, 0.3)' : 'rgba(168, 85, 247, 0.3)',
-              boxShadow: `0 0 20px ${colors.primaryGlow.replace('0.5', '0.2')}`,
-            }}
-            whileHover={{
-              boxShadow: `0 0 30px ${colors.primaryGlow.replace('0.5', '0.3')}`,
-            }}
-          >
-            <div className="flex items-center gap-2 mb-6">
-              <Info size={24} style={{ 
-                color: colors.primaryText.includes('cyan') ? '#22d3ee' : colors.primaryText.includes('green') ? '#4ade80' : '#a78bfa',
-                filter: `drop-shadow(0 0 8px ${colors.primaryGlow})`,
-              }} />
-              <h3 className="text-2xl font-bold tracking-wide" style={{ 
-                color: colors.primaryText.includes('cyan') ? '#22d3ee' : colors.primaryText.includes('green') ? '#4ade80' : '#a78bfa',
-                textShadow: `0 0 10px ${colors.primaryGlow}`,
-              }}>ABOUT US</h3>
-            </div>
-            <div className="space-y-4">
-              <p className="text-gray-200 text-base leading-relaxed font-light" style={{
-                textShadow: '0 0 5px rgba(255, 255, 255, 0.1)',
-                letterSpacing: '0.3px',
-              }}>
-                <span className="font-semibold text-white" style={{
-                  textShadow: `0 0 8px ${colors.primaryGlow.replace('0.5', '0.3')}`,
-                }}>Video & Audio Input</span>
-                {' '}— Share your thoughts through video recordings and audio inputs. Our advanced AI processes and analyzes your facial expressions and speech patterns to provide real-time emotional insights and personalized mental health support.
-              </p>
-              <p className="text-gray-200 text-base leading-relaxed font-light" style={{
-                textShadow: '0 0 5px rgba(255, 255, 255, 0.1)',
-                letterSpacing: '0.3px',
-              }}>
-                Experience a <span className="font-semibold" style={{
-                  color: colors.primaryText.includes('cyan') ? '#22d3ee' : colors.primaryText.includes('green') ? '#4ade80' : '#a78bfa',
-                  textShadow: `0 0 8px ${colors.primaryGlow.replace('0.5', '0.4')}`,
-                }}>revolutionary approach</span> to understanding your emotional well-being through cutting-edge technology.
-              </p>
-            </div>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            className="bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6 transition-all duration-300"
-            style={{
-              borderColor: colors.primaryBorder.includes('cyan') ? 'rgba(6, 182, 212, 0.3)' : colors.primaryBorder.includes('green') ? 'rgba(34, 197, 94, 0.3)' : 'rgba(168, 85, 247, 0.3)',
-              boxShadow: `0 0 20px ${colors.primaryGlow.replace('0.5', '0.2')}`,
-            }}
-            whileHover={{
-              boxShadow: `0 0 30px ${colors.primaryGlow.replace('0.5', '0.3')}`,
-            }}
-          >
-            <div className="flex items-center gap-2 mb-6">
-              <Info size={24} style={{ 
-                color: colors.primaryText.includes('cyan') ? '#22d3ee' : colors.primaryText.includes('green') ? '#4ade80' : '#a78bfa',
-                filter: `drop-shadow(0 0 8px ${colors.primaryGlow})`,
-              }} />
-              <h3 className="text-2xl font-bold tracking-wide" style={{ 
-                color: colors.primaryText.includes('cyan') ? '#22d3ee' : colors.primaryText.includes('green') ? '#4ade80' : '#a78bfa',
-                textShadow: `0 0 10px ${colors.primaryGlow}`,
-              }}>HOW IT WORKS</h3>
-            </div>
-            <div className="space-y-4">
-              <p className="text-gray-200 text-base leading-relaxed font-light" style={{
-                textShadow: '0 0 5px rgba(255, 255, 255, 0.1)',
-                letterSpacing: '0.3px',
-              }}>
-                <span className="font-semibold text-white" style={{
-                  textShadow: `0 0 8px ${colors.primaryGlow.replace('0.5', '0.3')}`,
-                }}>Video & Audio Input</span>
-                {' '}— Our advanced AI processes your video and audio inputs, intelligently analyzing facial expressions and speech patterns to deliver real-time emotional insights.
-              </p>
-              <p className="text-gray-200 text-base leading-relaxed font-light" style={{
-                textShadow: '0 0 5px rgba(255, 255, 255, 0.1)',
-                letterSpacing: '0.3px',
-              }}>
-                Powered by <span className="font-semibold" style={{
-                  color: colors.primaryText.includes('cyan') ? '#22d3ee' : colors.primaryText.includes('green') ? '#4ade80' : '#a78bfa',
-                  textShadow: `0 0 8px ${colors.primaryGlow.replace('0.5', '0.4')}`,
-                }}>Gemini AI</span>, our intelligent chatbot provides personalized mental health support, offering compassionate guidance tailored to your emotional needs.
-              </p>
-            </div>
-          </motion.div>
-        </div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-center"
-        >
-          <p className="text-gray-400 mb-4 text-sm">Choose your color template</p>
-          <div className="flex justify-center gap-6">
-            {colorTemplates.map((template) => (
-              <motion.button
-                key={template.theme}
-                onClick={() => setTheme(template.theme)}
-                whileHover={{ scale: 1.2 }}
-                whileTap={{ scale: 0.95 }}
-                className={`w-14 h-14 rounded-full ${template.color} cursor-pointer border-2 transition-all relative ${
-                  theme === template.theme 
-                    ? 'border-white shadow-[0_0_20px_' + template.glow + ']' 
-                    : 'border-white/20 hover:border-white/40'
-                }`}
-                style={{
-                  boxShadow: theme === template.theme 
-                    ? `0 0 20px ${template.glow}, 0 0 40px ${template.glow}` 
-                    : undefined,
-                }}
-                title={template.name}
-              >
-                {theme === template.theme && (
-                  <motion.div
-                    className="absolute inset-0 rounded-full"
-                    animate={{
-                      boxShadow: [
-                        `0 0 10px ${template.glow}`,
-                        `0 0 30px ${template.glow}`,
-                        `0 0 10px ${template.glow}`,
-                      ],
-                    }}
-                    transition={{ duration: 2, repeat: Infinity }}
-                  />
-                )}
-              </motion.button>
-            ))}
+          <p className="mt-5 text-lg text-gray-400">
+            EMORA helps you check in with yourself, build healthy habits and stay close to the people who care about you.
+          </p>
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <motion.button
+              onClick={go}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              className="inline-flex items-center gap-2 px-7 py-3.5 rounded-2xl text-base font-semibold text-onaccent bg-gradient-to-r from-cyan-500 to-pink-500 shadow-lift"
+            >
+              {isAuthenticated ? 'Open your dashboard' : 'Get started'} <ArrowRight size={18} />
+            </motion.button>
           </div>
         </motion.div>
+
+        <div className="mt-20 grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {FEATURES.map(({ icon: Icon, title, text, tint }, i) => (
+            <motion.div
+              key={title}
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.1 + i * 0.06, duration: 0.4 }}
+              whileHover={{ y: -4 }}
+              className="glass rounded-3xl p-6 shadow-soft hover:shadow-lift transition-shadow"
+            >
+              <span className={`h-11 w-11 rounded-2xl flex items-center justify-center ${tint}`}><Icon size={21} /></span>
+              <h2 className="mt-4 text-lg font-semibold text-gray-100">{title}</h2>
+              <p className="mt-1.5 text-sm text-gray-400 leading-relaxed">{text}</p>
+            </motion.div>
+          ))}
+        </div>
+
+        <p className="mt-14 text-center text-xs text-gray-500 max-w-xl mx-auto">
+          EMORA supports your wellbeing but is not a medical service. In an emergency, call 112. In India, Tele-MANAS (14416) offers free mental health support.
+        </p>
       </div>
     </div>
   );

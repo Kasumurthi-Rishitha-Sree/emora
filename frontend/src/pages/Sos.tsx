@@ -190,7 +190,7 @@ export const Sos = () => {
                 }}
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
-                className="w-48 h-48 rounded-full bg-red-600/80 border-4 border-red-400 text-white text-4xl font-black shadow-[0_0_50px_rgba(239,68,68,0.6)] flex flex-col items-center justify-center"
+                className="w-48 h-48 rounded-full bg-red-600/80 border-4 border-red-400 text-white text-4xl font-black shadow-soft flex flex-col items-center justify-center"
                 aria-label="Activate SOS"
               >
                 <ShieldAlert size={48} />

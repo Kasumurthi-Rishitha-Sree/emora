@@ -279,7 +279,7 @@ export const IntegratedSession = () => {
   const crisis = safety && (safety.crisis || safety.flag === 'immediate_danger');
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-900 via-slate-950 to-black p-4">
+    <div className="min-h-screen p-4">
       <BreathingPopup open={breathing.open} reason={breathing.reason} onClose={() => setBreathing({ open: false })} />
       <div className="container mx-auto max-w-7xl">
         {crisis && safety && (

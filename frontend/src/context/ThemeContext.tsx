@@ -17,8 +17,8 @@ const themes: Record<ThemeColor, ThemeColors> = {
   cyan: {
     primary: 'cyan-400',
     primaryHover: 'cyan-300',
-    primaryGlow: 'rgba(0,255,255,0.5)',
-    primaryGlowHover: 'rgba(0,255,255,0.7)',
+    primaryGlow: 'transparent',
+    primaryGlowHover: 'transparent',
     primaryBorder: 'cyan-500/30',
     primaryText: 'cyan-400',
     gradientFrom: 'cyan-400',
@@ -27,8 +27,8 @@ const themes: Record<ThemeColor, ThemeColors> = {
   green: {
     primary: 'green-400',
     primaryHover: 'green-300',
-    primaryGlow: 'rgba(0,255,150,0.5)',
-    primaryGlowHover: 'rgba(0,255,150,0.7)',
+    primaryGlow: 'transparent',
+    primaryGlowHover: 'transparent',
     primaryBorder: 'green-500/30',
     primaryText: 'green-400',
     gradientFrom: 'green-400',
@@ -37,8 +37,8 @@ const themes: Record<ThemeColor, ThemeColors> = {
   purple: {
     primary: 'purple-400',
     primaryHover: 'purple-300',
-    primaryGlow: 'rgba(168,85,247,0.5)',
-    primaryGlowHover: 'rgba(168,85,247,0.7)',
+    primaryGlow: 'transparent',
+    primaryGlowHover: 'transparent',
     primaryBorder: 'purple-500/30',
     primaryText: 'purple-400',
     gradientFrom: 'purple-400',
@@ -46,11 +46,19 @@ const themes: Record<ThemeColor, ThemeColors> = {
   },
 };
 
+export type ThemeMode = 'light' | 'dark' | 'system';
+
 interface ThemeContextType {
   theme: ThemeColor;
   colors: ThemeColors;
   setTheme: (theme: ThemeColor) => void;
+  /** light / dark / follow the device */
+  mode: ThemeMode;
+  resolved: 'light' | 'dark';
+  setMode: (m: ThemeMode) => void;
 }
+
+const systemDark = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
@@ -65,7 +73,37 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     localStorage.setItem('theme', newTheme);
   };
 
-  const colors = themes[theme];
+  // the soft theme has one adaptive accent; older saved colour choices all map to it
+  const colors = themes.cyan;
+
+  const [mode, setModeState] = useState<ThemeMode>(() => {
+    try {
+      const m = localStorage.getItem('emora-mode');
+      return m === 'light' || m === 'dark' ? m : 'system';
+    } catch {
+      return 'system';
+    }
+  });
+  const [sysDark, setSysDark] = useState<boolean>(systemDark);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return;
+    const on = (e: MediaQueryListEvent) => setSysDark(e.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  const resolved: 'light' | 'dark' = mode === 'system' ? (sysDark ? 'dark' : 'light') : mode;
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', resolved === 'dark');
+  }, [resolved]);
+  const setMode = (m: ThemeMode) => {
+    setModeState(m);
+    try {
+      localStorage.setItem('emora-mode', m);
+    } catch {
+      /* storage can be unavailable */
+    }
+  };
 
   useEffect(() => {
     document.documentElement.style.setProperty('--theme-primary', `var(--${colors.primary.replace('-', '-')})`);
@@ -74,7 +112,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   }, [colors]);
 
   return (
-    <ThemeContext.Provider value={{ theme, colors, setTheme }}>
+    <ThemeContext.Provider value={{ theme, colors, setTheme, mode, resolved, setMode }}>
       {children}
     </ThemeContext.Provider>
   );

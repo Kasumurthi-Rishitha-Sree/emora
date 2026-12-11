@@ -1,40 +1,30 @@
+import themeColors from './theme-colors.cjs';
+
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: [
-    "./index.html",
-    "./src/**/*.{js,ts,jsx,tsx}",
-  ],
+  darkMode: 'class',
+  content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
-      colors: {
-        neon: {
-          cyan: '#00ffff',
-          blue: '#0080ff',
-          purple: '#8000ff',
-        },
-        dark: {
-          bg: '#0a0a0f',
-          card: '#1a1a2e',
-          border: '#16213e',
-        },
+      // Every page's colour classes resolve to CSS variables, so one palette swap restyles the whole app
+      // for light and dark mode (see src/theme-palette.css).
+      colors: { ...themeColors, onaccent: '#ffffff' },
+      fontFamily: {
+        sans: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
-        'neon': '0 0 10px #00ffff, 0 0 20px #00ffff, 0 0 30px #00ffff',
-        'neon-sm': '0 0 5px #00ffff, 0 0 10px #00ffff',
-        'glow': '0 0 20px rgba(0, 255, 255, 0.3)',
+        neon: 'var(--shadow-soft)',
+        'neon-sm': 'var(--shadow-soft)',
+        glow: 'var(--shadow-soft)',
+        soft: 'var(--shadow-soft)',
+        lift: 'var(--shadow-lift)',
       },
-      animation: {
-        'pulse-neon': 'pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-        'glow': 'glow 2s ease-in-out infinite alternate',
-      },
+      backdropBlur: { xs: '2px' },
       keyframes: {
-        glow: {
-          '0%': { boxShadow: '0 0 5px #00ffff, 0 0 10px #00ffff' },
-          '100%': { boxShadow: '0 0 10px #00ffff, 0 0 20px #00ffff, 0 0 30px #00ffff' },
-        },
+        floaty: { '0%,100%': { transform: 'translate(0,0) scale(1)' }, '50%': { transform: 'translate(30px,-20px) scale(1.06)' } },
       },
+      animation: { floaty: 'floaty 18s ease-in-out infinite' },
     },
   },
   plugins: [],
-}
-
+};

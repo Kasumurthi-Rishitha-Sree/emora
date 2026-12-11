@@ -34,7 +34,7 @@ export const BreathingPopup = ({ open, reason, onClose }: { open: boolean; reaso
           initial={{ opacity: 0, y: -16, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -16, scale: 0.95 }}
-          className="fixed top-20 right-4 z-50 w-64 rounded-2xl border border-cyan-400/40 bg-slate-900/95 backdrop-blur-md p-4 shadow-[0_0_30px_rgba(34,211,238,0.25)]"
+          className="fixed top-20 right-4 z-50 w-64 rounded-2xl border border-cyan-400/40 bg-slate-900/95 backdrop-blur-md p-4 shadow-soft"
           role="dialog"
           aria-label="Breathing exercise"
         >

@@ -2,7 +2,7 @@ import { ReactNode } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertTriangle, Info, PhoneCall } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
-import { accentHex, borderRgba, emotionColor, glow } from '../utils/theme';
+import { accentHex, emotionColor } from '../utils/theme';
 import type { CrisisResource } from '../api/types';
 
 /** Shared building blocks that reuse the original EMORA look (dark glass cards, themed neon borders). */
@@ -20,17 +20,14 @@ export const PageShell = ({
   children: ReactNode;
   maxWidth?: string;
 }) => {
-  const { colors } = useTheme();
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-900 via-slate-950 to-black p-4">
-      <div className={`container mx-auto ${maxWidth}`}>
+    <div className="min-h-screen px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
+      <div className={`mx-auto ${maxWidth}`}>
         {title && (
-          <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="mb-6 flex flex-wrap items-end justify-between gap-4">
+          <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="mb-8 flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h1 className="text-4xl font-bold mb-2" style={{ color: accentHex(colors) }}>
-                {title}
-              </h1>
-              {subtitle && <p className="text-gray-400">{subtitle}</p>}
+              <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-gray-50 mb-1.5">{title}</h1>
+              {subtitle && <p className="text-gray-400 max-w-2xl">{subtitle}</p>}
             </div>
             {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
           </motion.div>
@@ -56,20 +53,19 @@ export const GlassCard = ({
   right?: ReactNode;
   delay?: number;
 }) => {
-  const { colors } = useTheme();
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
+      initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ delay }}
-      className={`bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6 transition-all duration-300 ${className}`}
-      style={{ borderColor: borderRgba(colors), boxShadow: `0 0 20px ${glow(colors, '0.2')}` }}
+      transition={{ delay, duration: 0.35, ease: 'easeOut' }}
+      whileHover={{ y: -2 }}
+      className={`glass rounded-3xl p-6 shadow-soft hover:shadow-lift transition-shadow duration-300 ${className}`}
     >
       {(title || right) && (
         <div className="flex items-center justify-between gap-3 mb-4">
           {title && (
-            <h2 className="text-xl font-bold flex items-center gap-2" style={{ color: accentHex(colors) }}>
-              {icon}
+            <h2 className="text-lg font-semibold flex items-center gap-2.5 text-gray-100">
+              {icon && <span className="h-8 w-8 rounded-xl bg-cyan-500/15 text-cyan-300 flex items-center justify-center [&>svg]:h-[18px] [&>svg]:w-[18px]">{icon}</span>}
               {title}
             </h2>
           )}
@@ -278,15 +274,15 @@ export const SmallButton = ({
     tone === 'accent'
       ? { borderColor: accentHex(colors), color: accentHex(colors) }
       : tone === 'danger'
-        ? { borderColor: 'rgba(239,68,68,0.6)', color: '#fca5a5' }
-        : { borderColor: 'rgba(100,116,139,0.6)', color: '#cbd5e1' };
+        ? { borderColor: 'rgb(var(--c-red-500) / 0.5)', color: 'rgb(var(--c-red-300))' }
+        : { borderColor: 'rgb(var(--c-n-600))', color: 'rgb(var(--c-n-200))' };
   return (
     <button
       type={type}
       title={title}
       onClick={onClick}
       disabled={disabled}
-      className="px-3 py-1.5 rounded-lg border text-sm inline-flex items-center gap-1.5 hover:bg-slate-800/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+      className="px-3 py-1.5 rounded-xl border text-sm font-medium inline-flex items-center gap-1.5 hover:bg-slate-800/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       style={style}
     >
       {children}

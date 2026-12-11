@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { useTheme } from '../context/ThemeContext';
 import { errorMessage } from '../api/client';
 
 export const Login = () => {
@@ -17,7 +16,6 @@ export const Login = () => {
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
   const { login, signup, isAuthenticated } = useAuth();
-  const { colors } = useTheme();
 
   useEffect(() => {
     if (isAuthenticated) navigate('/dashboard');
@@ -48,18 +46,6 @@ export const Login = () => {
     setPassword('');
   }, [isSignup]);
 
-  const getBorderColor = () => {
-    if (colors.primaryBorder.includes('cyan')) return 'rgba(6, 182, 212, 0.3)';
-    if (colors.primaryBorder.includes('green')) return 'rgba(34, 197, 94, 0.3)';
-    return 'rgba(168, 85, 247, 0.3)';
-  };
-
-  const getTextColor = () => {
-    if (colors.primaryText.includes('cyan')) return '#22d3ee';
-    if (colors.primaryText.includes('green')) return '#4ade80';
-    return '#a78bfa';
-  };
-
   const field = (
     label: string,
     value: string,
@@ -78,10 +64,7 @@ export const Login = () => {
           set(e.target.value);
           setError(null);
         }}
-        className="w-full bg-slate-800/50 border border-slate-700 rounded-lg px-4 py-3 text-white focus:outline-none transition-all"
-        style={{ borderColor: 'rgba(148, 163, 184, 0.3)' }}
-        onFocus={(e) => (e.currentTarget.style.borderColor = getTextColor())}
-        onBlur={(e) => (e.currentTarget.style.borderColor = 'rgba(148, 163, 184, 0.3)')}
+        className="w-full bg-slate-800/60 border border-slate-700 rounded-xl px-4 py-3 text-gray-100 placeholder:text-gray-500 focus:outline-none focus:border-cyan-400 focus:ring-4 focus:ring-cyan-400/15 transition-all"
         placeholder={placeholder}
         required
       />
@@ -89,14 +72,13 @@ export const Login = () => {
   );
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-900 via-slate-950 to-black flex items-center justify-center p-4">
+    <div className="min-h-screen flex items-center justify-center p-4">
       <motion.div
         initial={{ opacity: 0, scale: 0.9 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="bg-slate-900/60 backdrop-blur-md border rounded-2xl p-8 w-full max-w-md"
-        style={{ borderColor: getBorderColor(), boxShadow: `0 0 20px ${colors.primaryGlow.replace('0.5', '0.2')}` }}
+        className="glass-strong rounded-3xl p-8 w-full max-w-md shadow-lift"
       >
-        <h1 className="text-3xl font-bold mb-2 text-center" style={{ color: getTextColor() }}>
+        <h1 className="text-3xl font-bold tracking-tight mb-2 text-center text-gray-50">
           {isSignup ? 'Sign Up' : 'Login'}
         </h1>
         <p className="text-gray-400 text-center mb-6">{isSignup ? 'Create your account' : 'Welcome back'}</p>
@@ -123,10 +105,7 @@ export const Login = () => {
                   setPassword(e.target.value);
                   setError(null);
                 }}
-                className="w-full bg-slate-800/50 border border-slate-700 rounded-lg px-4 py-3 pr-12 text-white focus:outline-none transition-all"
-                style={{ borderColor: 'rgba(148, 163, 184, 0.3)' }}
-                onFocus={(e) => (e.currentTarget.style.borderColor = getTextColor())}
-                onBlur={(e) => (e.currentTarget.style.borderColor = 'rgba(148, 163, 184, 0.3)')}
+                className="w-full bg-slate-800/60 border border-slate-700 rounded-xl px-4 py-3 pr-12 text-gray-100 placeholder:text-gray-500 focus:outline-none focus:border-cyan-400 focus:ring-4 focus:ring-cyan-400/15 transition-all"
                 placeholder={isSignup ? 'Create a password (min 8 characters)' : 'Enter your password'}
                 required
               />
@@ -145,16 +124,8 @@ export const Login = () => {
           <motion.button
             type="submit"
             disabled={submitting}
-            className="w-full py-3 rounded-lg font-semibold text-white transition-all duration-300 disabled:opacity-60"
-            style={{
-              background: colors.primaryText.includes('cyan')
-                ? 'linear-gradient(to right, #22d3ee, #3b82f6)'
-                : colors.primaryText.includes('green')
-                  ? 'linear-gradient(to right, #4ade80, #10b981)'
-                  : 'linear-gradient(to right, #a78bfa, #ec4899)',
-              boxShadow: `0 0 20px ${colors.primaryGlow}`,
-            }}
-            whileHover={{ scale: 1.02, boxShadow: `0 0 30px ${colors.primaryGlowHover}` }}
+            className="w-full py-3 rounded-xl font-semibold text-onaccent bg-gradient-to-r from-cyan-500 to-pink-500 shadow-soft hover:shadow-lift transition-shadow duration-300 disabled:opacity-60"
+            whileHover={{ y: -1 }}
             whileTap={{ scale: 0.98 }}
           >
             {submitting ? 'Please wait…' : isSignup ? 'Sign Up' : 'Login'}
