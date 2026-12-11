@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Trash2, Target, TrendingUp } from 'lucide-react';
+import { CheckCircle2, Sparkles, Trash2, Target, TrendingUp } from 'lucide-react';
 import { habitsApi, type HabitKind, type HabitSeries, type HabitToday } from '../api/community';
 import { errorMessage } from '../api/client';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { GlassCard, Notice, PageShell, SmallButton, inputCls } from '../components/ui';
-import { HABIT_META, HabitCharts } from '../components/community';
+import { HABIT_META, HabitCharts, LevelRing, XpBar } from '../components/community';
 
 const QUICK: Record<HabitKind, { label: string; value: number; tag?: string }[]> = {
   water: [{ label: '+250 ml', value: 250 }, { label: '+500 ml', value: 500 }],
@@ -45,7 +45,7 @@ export const Habits = () => {
     try {
       const r = await habitsApi.log(kind, value, label);
       setToday(r);
-      if (r.xp_gained) setNotice(`+${r.xp_gained} XP`);
+      if (r.xp_gained) setNotice(r.xp_gained > 0 ? `+${r.xp_gained} XP` : `${r.xp_gained} XP`);
       habitsApi.trends(days).then(setSeries).catch(() => undefined);
     } catch (e) {
       setNotice(errorMessage(e));
@@ -54,7 +54,9 @@ export const Habits = () => {
 
   const remove = async (id: string) => {
     try {
-      setToday(await habitsApi.remove(id));
+      const r = await habitsApi.remove(id);
+      setToday(r);
+      if (r.xp_gained) setNotice(r.xp_gained > 0 ? `+${r.xp_gained} XP` : `${r.xp_gained} XP`);
       habitsApi.trends(days).then(setSeries).catch(() => undefined);
     } catch (e) {
       setNotice(errorMessage(e));
@@ -76,10 +78,33 @@ export const Habits = () => {
   if (!today) return <PageShell title="Habits"><LoadingSpinner /></PageShell>;
 
   return (
-    <PageShell title="Habits" subtitle="Log water, sleep, exercise, caffeine and steps. Healthy goals earn XP.">
+    <PageShell title="Habits" subtitle="Log water, sleep, exercise, caffeine and steps. The closer you get to a healthy goal, the more XP you earn.">
+      <div className="rounded-2xl border border-cyan-400/30 bg-slate-900/60 p-4 mb-4 flex flex-wrap items-center gap-4" data-testid="habit-xp-card">
+        <LevelRing level={today.progress.level} progress={today.progress.progress} />
+        <div className="flex-1 min-w-[220px]">
+          <div className="flex items-center gap-2 text-white font-semibold">
+            <Sparkles size={16} className="text-cyan-300" />
+            <span data-testid="xp-today">{today.progress.xp_today} XP today</span>
+            <span className="text-xs text-gray-400 font-normal">(max {today.progress.daily_cap}) · {today.progress.xp} XP in total</span>
+          </div>
+          <XpBar p={today.progress} />
+          <div className="text-xs text-gray-400 mt-1">
+            From habits today:{' '}
+            <span className="text-white">
+              {(() => {
+                const v = Object.values(today.xp).map((x) => x?.xp ?? 0);
+                const plus = v.filter((x) => x > 0).reduce((a, b) => a + b, 0);
+                const minus = Math.max(v.filter((x) => x < 0).reduce((a, b) => a + b, 0), -15);
+                return (v.length ? 5 : 0) + plus + minus;
+              })()} XP
+            </span>
+            {' '}(5 for logging + each habit below)
+          </div>
+        </div>
+      </div>
       {notice && (
         <div className="mb-4">
-          <Notice tone={notice.startsWith('+') ? 'ok' : 'warn'}>{notice}</Notice>
+          <Notice tone={notice.startsWith('+') ? 'ok' : 'warn'}>{notice.startsWith('-') ? `${notice}: too much caffeine or too little sleep takes a little away.` : notice}</Notice>
         </div>
       )}
       <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
@@ -102,6 +127,11 @@ export const Habits = () => {
                 )}
                 {over && <span className="text-xs text-red-300">over the limit</span>}
               </div>
+              {today.xp[k] && (
+                <div className={`text-xs mb-1 font-semibold ${today.xp[k]!.xp > 0 ? 'text-cyan-300' : today.xp[k]!.xp < 0 ? 'text-red-300' : 'text-gray-400'}`} data-testid={`habit-xp-${k}`}>
+                  {today.xp[k]!.xp > 0 ? '+' : ''}{today.xp[k]!.xp} XP <span className="font-normal text-gray-400">· {today.xp[k]!.why}</span>
+                </div>
+              )}
               <div className="h-2 rounded-full bg-slate-800 overflow-hidden mb-1">
                 <div className="h-full transition-all" style={{ width: `${Math.min(100, Math.round(p.pct * 100))}%`, background: over ? '#ef4444' : meta.color }} />
               </div>
@@ -192,7 +222,7 @@ export const Habits = () => {
                   Change goals
                 </SmallButton>
                 <p className="text-[11px] text-gray-500 pt-1">
-                  XP is only given for healthy ranges: 7-9 hours of sleep, exercise up to 120 minutes, caffeine at or under 400 mg (the FDA's general limit for healthy adults).
+                  How habit XP works: water, exercise and steps earn up to 10 XP each, in proportion to your goal (half the goal = 5 XP). Sleep: 7-9 hours = 10 XP, 6-7 or 9-10 hours = 5, under 5 hours = -5. Caffeine: at or under 400 mg (the FDA's general limit for healthy adults) = 5 XP, over it = -5, over 600 mg = -10. Habits can take away at most 15 XP a day, and your level never goes down below 1.
                 </p>
               </div>
             )}

@@ -28,9 +28,18 @@ class GoalsIn(BaseModel):
     steps: int | None = Field(None, ge=2000, le=20000)
 
 
+def _today_out(db: Session, user: User) -> dict:
+    t = habit_svc.today_summary(db, user)
+    totals = {k: v for k, v in t["totals"].items() if t["logged"][k]}
+    prog = game.summary(db, user)
+    return {**t, "xp": game.habit_xp(totals, t["goals"]),
+            "progress": {k: prog[k] for k in ("level", "xp", "level_start", "next_level_at", "progress",
+                                              "xp_today", "daily_cap")}}
+
+
 @router.get("/today")
 def today(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return habit_svc.today_summary(db, user)
+    return _today_out(db, user)
 
 
 @router.get("")
@@ -54,7 +63,7 @@ def log_habit(body: LogIn, user: User = Depends(get_current_user), db: Session =
     db.flush()
     gained = game.recompute_habit_day(db, user, day)
     db.commit()
-    return {**habit_svc.today_summary(db, user), "xp_gained": gained}
+    return {**_today_out(db, user), "xp_gained": gained}
 
 
 @router.delete("/{log_id}")
@@ -65,9 +74,9 @@ def delete_log(log_id: str, user: User = Depends(get_current_user), db: Session 
     day = row.day
     db.delete(row)
     db.flush()
-    game.recompute_habit_day(db, user, day)
+    change = game.recompute_habit_day(db, user, day)
     db.commit()
-    return habit_svc.today_summary(db, user)
+    return {**_today_out(db, user), "xp_gained": change}
 
 
 @router.put("/goals")

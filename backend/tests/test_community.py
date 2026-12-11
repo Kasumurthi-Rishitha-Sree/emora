@@ -102,23 +102,27 @@ def test_privacy_matrix(client):
 def test_habits_goals_and_healthy_xp(client):
     a = user(client, "habitual")
     r = client.post("/api/habits", headers=a, json={"kind": "water", "value": 1000}).json()
-    assert r["totals"]["water"] == 1000 and not r["met"]["water"] and r["xp_gained"] == 5  # logging XP only
+    # half the water goal: 5 for logging + 5 (50% of 10)
+    assert r["totals"]["water"] == 1000 and not r["met"]["water"] and r["xp_gained"] == 10
+    assert r["xp"]["water"]["xp"] == 5 and r["progress"]["xp_today"] == 10
     r = client.post("/api/habits", headers=a, json={"kind": "water", "value": 1000}).json()
-    assert r["met"]["water"] and r["xp_gained"] == 10
-    # sleep: only 7-9 hours counts
-    r = client.post("/api/habits", headers=a, json={"kind": "sleep", "value": 5}).json()
-    assert not r["met"]["sleep"] and r["xp_gained"] == 0
-    r = client.post("/api/habits", headers=a, json={"kind": "sleep", "value": 2.5}).json()
-    assert r["met"]["sleep"] and r["xp_gained"] == 10
-    sid = next(l["id"] for l in r["logs"] if l["kind"] == "sleep" and l["value"] == 2.5)
+    assert r["met"]["water"] and r["xp_gained"] == 5 and r["xp"]["water"]["xp"] == 10
+    # sleep: 7-9 h is full marks, a little off is half, under 5 h costs XP
+    r = client.post("/api/habits", headers=a, json={"kind": "sleep", "value": 4}).json()
+    assert r["xp"]["sleep"]["xp"] == -5 and r["xp_gained"] == -5
+    r = client.post("/api/habits", headers=a, json={"kind": "sleep", "value": 3.5}).json()
+    assert r["met"]["sleep"] and r["xp"]["sleep"]["xp"] == 10 and r["xp_gained"] == 15
+    sid = next(l["id"] for l in r["logs"] if l["kind"] == "sleep" and l["value"] == 3.5)
     r = client.post("/api/habits", headers=a, json={"kind": "sleep", "value": 3}).json()
-    assert not r["met"]["sleep"]  # 10.5 hours: too much, the sleep XP is removed again
+    assert not r["met"]["sleep"] and r["xp"]["sleep"]["xp"] == 0  # 7.5 + 3 = 10.5 h: too much, no XP
     me = client.get("/api/social/me", headers=a).json()["progress"]
     assert me["xp_today"] == 5 + 10  # log + water
-    # caffeine: logging and staying under 400 mg earns a little
-    assert client.post("/api/habits", headers=a, json={"kind": "caffeine", "value": 95, "label": "coffee"}).json()["met"]["caffeine"]
+    # caffeine: within 400 mg earns a little, over it takes some away
+    r = client.post("/api/habits", headers=a, json={"kind": "caffeine", "value": 95, "label": "coffee"}).json()
+    assert r["met"]["caffeine"] and r["xp"]["caffeine"]["xp"] == 5
     r = client.post("/api/habits", headers=a, json={"kind": "caffeine", "value": 400}).json()
-    assert not r["met"]["caffeine"]
+    assert not r["met"]["caffeine"] and r["xp"]["caffeine"]["xp"] == -5 and r["xp_gained"] == -10
+    assert client.get("/api/social/me", headers=a).json()["progress"]["xp_today"] == 5 + 10 - 5
     # exercise counts up to 120 min; validation
     assert client.post("/api/habits", headers=a, json={"kind": "exercise", "value": 0}).status_code == 422
     assert client.post("/api/habits", headers=a, json={"kind": "water", "value": 5000}).status_code == 422
@@ -244,3 +248,20 @@ def test_mutual_close_friends(client):
     client.delete("/api/social/follow/recv_b", headers=a)
     assert client.get("/api/social/users/recv_b", headers=a).json()["relationship"]["close"] is False
     assert client.get("/api/social/close", headers=a).json() == {"friends": [], "incoming": [], "outgoing": []}
+
+
+def test_habit_xp_differs_with_progress_and_penalties_are_capped(client):
+    a, b = user(client, "more_done"), user(client, "less_done")
+    client.post("/api/habits", headers=a, json={"kind": "steps", "value": 7000})
+    client.post("/api/habits", headers=a, json={"kind": "exercise", "value": 15})
+    client.post("/api/habits", headers=b, json={"kind": "steps", "value": 700})
+    xa = client.get("/api/social/me", headers=a).json()["progress"]["xp_today"]
+    xb = client.get("/api/social/me", headers=b).json()["progress"]["xp_today"]
+    assert (xa, xb) == (5 + 10 + 5, 5 + 1)
+    c = user(client, "rough_day")
+    client.post("/api/habits", headers=c, json={"kind": "sleep", "value": 3})
+    r = client.post("/api/habits", headers=c, json={"kind": "caffeine", "value": 600}).json()
+    r = client.post("/api/habits", headers=c, json={"kind": "caffeine", "value": 300}).json()
+    assert r["xp"]["caffeine"]["xp"] == -10 and r["xp"]["sleep"]["xp"] == -5
+    assert r["progress"]["xp_today"] == 5 - 15  # log XP, penalties capped at -15
+    assert r["progress"]["level"] == 1  # level never drops below 1

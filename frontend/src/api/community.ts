@@ -23,6 +23,8 @@ export interface HabitToday {
   met: Record<HabitKind, boolean>;
   logs: { id: string; kind: HabitKind; value: number; label: string | null; at: string }[];
   caffeine_presets: Record<string, number>;
+  xp: Partial<Record<HabitKind, { xp: number; why: string }>>;
+  progress: { level: number; xp: number; level_start: number; next_level_at: number; progress: number; xp_today: number; daily_cap: number };
   xp_gained?: number;
 }
 

@@ -20,6 +20,13 @@ const FollowButton = ({ u, onChange }: { u: UserCard; onChange: (c: UserCard) =>
   );
 };
 
+const QUOTES = [
+  'Be true to yourself, be kind to each other. We are not racing to beat anyone; we are growing together, one honest step at a time.',
+  'Every glass of water, every early night, every honest log is a quiet promise kept to yourself. Let us keep them together.',
+  'Compete with heart, celebrate each other, and never trade honesty for points. The real win is feeling better, together.',
+  'Some days you lead, some days you cheer. Both are how we rise together.',
+]
+
 export const Community = () => {
   const [me, setMe] = useState<MyCommunity | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +100,7 @@ export const Community = () => {
   if (error) return <PageShell title="Community"><ErrorDisplay message={error} onRetry={loadPeople} /></PageShell>;
   if (!me) return <PageShell title="Community"><LoadingSpinner /></PageShell>;
   const p = me.progress;
+  const quote = QUOTES[Math.floor(Date.now() / 86400000) % QUOTES.length];
 
   return (
     <PageShell title="Community" subtitle="Find friends, cheer each other on, and compete to stay healthy.">
@@ -101,6 +109,10 @@ export const Community = () => {
           <Notice>{notice}</Notice>
         </div>
       )}
+      <figure className="mb-6 rounded-2xl border border-purple-400/20 bg-gradient-to-r from-cyan-500/5 via-purple-500/5 to-pink-500/5 px-5 py-4 text-center" data-testid="community-quote">
+        <blockquote className="text-base md:text-lg italic text-gray-100">“{quote}”</blockquote>
+        <figcaption className="text-[11px] text-gray-500 mt-1">EMORA community promise</figcaption>
+      </figure>
       <div className="grid lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           <GlassCard title="You" right={<Link to={`/u/${me.username}`} className="text-sm text-cyan-300 underline">View my profile</Link>}>

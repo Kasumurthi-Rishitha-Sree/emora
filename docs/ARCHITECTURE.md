@@ -191,3 +191,13 @@ users ─┬─< journal_entries ─< journal_analyses ─< emotion_corrections
   - If the close friendship ends, the chat history stays readable but sending is blocked.
   - If a message contains crisis language, the sender sees helplines. The recipient gets a gentle prompt to check on their friend, with emergency numbers.
 - Migration `bbd6a9441e74` creates `direct_messages` and clears all existing follows and close friendships, so everyone starts fresh.
+
+## Habit XP (v19)
+
+Habit XP is recalculated for the whole day each time a habit is logged or deleted.
+
+- Water, exercise and steps: up to 10 XP each, in proportion to the goal.
+- Sleep: 7-9 h = 10, 6-7 or 9-10 h = 5, 5-6 or over 10 h = 0, under 5 h = -5.
+- Caffeine: up to 400 mg = 5, 401-600 mg = -5, over 600 mg = -10.
+- Logging any habit adds 5.
+- Penalties are capped at -15 a day and are stored as one `habit_penalty` ledger row. Only positive XP counts toward the 150/day cap, and the level never drops below 1.

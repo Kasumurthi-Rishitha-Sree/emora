@@ -103,3 +103,8 @@ cd frontend && npm run build && npx eslint src --ext ts,tsx
 - Backend: 147 passed. The new tests in tests/test_messages.py cover follow back, close-friends-only messaging, crisis language in messages, and account deletion.
 - E2E: 25/25 journeys passed. F1 now covers accept, follow back, the heart request, accepting it in Requests, the red heart for both people, and a message sent each way with the unread badge.
 - Frontend: tsc and the build are OK. eslint reports 0 errors.
+
+## Update 19
+
+- Backend: 150 passed. New test: two accounts with different progress earn different XP, and penalties are capped.
+- E2E: 25/25 passed. The habits journey checks the XP card and the per-habit XP; the community journey checks that the quote is shown.
