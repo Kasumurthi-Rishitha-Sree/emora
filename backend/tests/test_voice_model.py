@@ -147,3 +147,84 @@ def test_verification_recovers_settings_or_refuses(tmp_path, corrupt):
         c = report["config"]
         assert (c["sr"], c["n_fft"], c["hop_length"], c["f0_method"], c["jitter"]) == (16000, 1024, 256, "yin",
                                                                                        "period_rel_diff")
+
+
+def test_import_trained_checkpoint_keeps_feature_order_by_name(tmp_path, monkeypatch):
+    """An externally trained 60-feature checkpoint (frequency features in a different order than
+    ours) is converted exactly, refused without verification, and fed features by name."""
+    torch = pytest.importorskip("torch")
+    joblib = pytest.importorskip("joblib")
+    import pandas as pd
+    from sklearn.preprocessing import StandardScaler
+
+    sys.path.insert(0, str(ROOT / "ml" / "voice"))
+    from train_export import EmotionMLP
+
+    freq_model_order = FREQUENCY16[6:14] + FREQUENCY16[:6] + FREQUENCY16[14:]  # formants first, like the real model
+    order = BASE44 + freq_model_order
+    torch.manual_seed(0)
+    model = EmotionMLP(60)
+    model.eval()
+    for mod in model.network:
+        if isinstance(mod, torch.nn.BatchNorm1d):
+            mod.running_mean.uniform_(-0.2, 0.2)
+            mod.running_var.uniform_(0.5, 1.5)
+    ckpt = tmp_path / "m.pt"
+    torch.save({"state_dict": model.state_dict(), "input_size": 60,
+                "classes": ["angry", "fear", "happy", "neutral", "sad"], "architecture": "EmotionMLP_512_256_128",
+                "seed": 42}, ckpt)
+    rng = np.random.default_rng(1)
+    scaler = StandardScaler().fit(pd.DataFrame(rng.normal(3, 2, (50, 60)), columns=order))
+    joblib.dump(scaler, tmp_path / "s.joblib")
+    (tmp_path / "order.json").write_text(json.dumps(order))
+
+    def run(*extra):
+        return subprocess.run([sys.executable, str(ROOT / "ml/voice/import_trained_model.py"), "--checkpoint", str(ckpt),
+                               "--scaler", str(tmp_path / "s.joblib"), "--feature-order", str(tmp_path / "order.json"),
+                               "--out", str(tmp_path / "out"), *extra], capture_output=True, text=True)
+
+    r = run()
+    assert r.returncode == 0, r.stderr
+    assert "numpy output matches PyTorch" in r.stdout and "refuse to load" in r.stdout
+    with pytest.raises(RuntimeError, match="no passed feature verification"):
+        VoiceMLPAdapter(tmp_path / "out")
+
+    ver = {"passed": True, "files_checked": 3, "versions": {},
+           "config": Base44Config(sr=16000, f0_method="yin", fmin=75, fmax=400).as_dict()}
+    (tmp_path / "ver.json").write_text(json.dumps(ver))
+    assert run("--verification", str(tmp_path / "ver.json")).returncode == 0
+    a = VoiceMLPAdapter(tmp_path / "out")
+    assert a.feature_order == order
+
+    # features are placed by NAME: give every feature a distinct value and check the vector
+    canon = BASE44 + FREQUENCY16
+    import app.adapters.voice_features as vf
+    monkeypatch.setattr(vf, "extract_base44", lambda y, cfg, sr=None: {c: float(canon.index(c) + 1) for c in BASE44})
+    monkeypatch.setattr(vf, "extract_frequency16", lambda p: {c: float(canon.index(c) + 1) for c in FREQUENCY16})
+    x = a.features(str(voice_like(tmp_path / "v.wav")))[0]
+    assert x.tolist() == [float(canon.index(c) + 1) for c in order]
+
+    # and the converted model gives the same probabilities as the PyTorch checkpoint
+    xs = (x - scaler.mean_) / scaler.scale_
+    with torch.no_grad():
+        want = torch.softmax(model(torch.tensor(xs[None], dtype=torch.float32)), 1).numpy()[0]
+    got = a.predict(str(tmp_path / "v.wav"))
+    assert [got[k] for k in ["angry", "fear", "happy", "neutral", "sad"]] == pytest.approx(want.tolist(), abs=1e-4)
+
+
+def test_importer_rejects_mismatched_scaler(tmp_path):
+    torch = pytest.importorskip("torch")
+    joblib = pytest.importorskip("joblib")
+    from sklearn.preprocessing import StandardScaler
+
+    sys.path.insert(0, str(ROOT / "ml" / "voice"))
+    from train_export import EmotionMLP
+
+    torch.save({"state_dict": EmotionMLP(60).state_dict()}, tmp_path / "m.pt")
+    joblib.dump(StandardScaler().fit(np.random.default_rng(0).normal(size=(10, 44))), tmp_path / "s.joblib")
+    (tmp_path / "order.json").write_text(json.dumps(BASE44 + FREQUENCY16))
+    r = subprocess.run([sys.executable, str(ROOT / "ml/voice/import_trained_model.py"), "--checkpoint",
+                        str(tmp_path / "m.pt"), "--scaler", str(tmp_path / "s.joblib"), "--feature-order",
+                        str(tmp_path / "order.json"), "--out", str(tmp_path / "out")], capture_output=True, text=True)
+    assert r.returncode != 0 and "Refusing to import" in r.stderr
+    assert not (tmp_path / "out").exists()

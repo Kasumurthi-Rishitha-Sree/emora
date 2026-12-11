@@ -52,6 +52,30 @@ python ml/voice/train_export.py --features-csv combined_features_44.csv \
 #    (use --feature-set original44 to compare; pick whichever scores better on Test)
 ```
 
+## Using the already-trained 60-feature model (`emora_voice_emotion_mlp_60.pt`)
+
+This model (44 base + 16 frequency features, trained on the 5,630 Train recordings, Test untouched)
+can be used directly, without retraining. `import_trained_model.py` converts it and checks it:
+
+- Its scaler was fit on exactly the Train partition (checked: means match to 1e-8).
+- The 44 base feature names match `combined_features_44.csv`.
+- Its 16 frequency features are the same as ours in a **different order** (formants first). The
+  app builds the input by feature name, so this is handled; a test covers it.
+- On the Train recordings it scores 81.5 % accuracy. That is **not** a quality measure (it has seen
+  them). The real number comes from the Test split in the command below.
+
+```bash
+# 1. Verify the 44-feature extraction (same as step 1 above), then:
+python ml/voice/import_trained_model.py \
+    --checkpoint emora_voice_emotion_mlp_60.pt --scaler emora_voice_emotion_scaler.joblib \
+    --feature-order feature_order.json --metadata model_metadata.json \
+    --verification ml/voice/artifacts/feature_verification.json \
+    --features-csv combined_features_44.csv --split-csv speaker_independent_split_corrected.csv \
+    --frequency-cache frequency_features_cache.csv --audio-root "D:/rishi_prem" \
+    --out ml/voice/artifacts
+#    -> prints Test accuracy / macro F1 / per-class results and writes the export
+```
+
 ## Turning it on in EMORA
 
 Copy `voice_model.npz` and `voice_model_meta.json` to the server and set:
