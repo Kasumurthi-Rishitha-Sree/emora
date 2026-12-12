@@ -160,10 +160,12 @@ export const IntegratedSession = () => {
   }, []);
 
   // ---------------- controls ----------------
-  const startInputs = async () => {
+  // `withVoice` is passed in so a session started before the model list arrived still records voice.
+  const startInputs = async (withVoice = voiceModelOn) => {
+    if (withVoice) segments.prime(); // must happen inside the click (Safari)
     if (cameraWanted && faceAvailable) await camera.start();
     await chatCtl.current?.startVoice();
-    if (voiceModelOn) await segments.start();
+    if (withVoice) await segments.start();
   };
   const stopInputs = () => {
     camera.stop();
@@ -175,6 +177,7 @@ export const IntegratedSession = () => {
     setError(null);
     setResult(null);
     setPhase('starting');
+    if (voiceModelOn) segments.prime(); // inside the click: Safari blocks audio started later
     try {
       const s = await assessmentsApi.start();
       sessionRef.current = s;
@@ -187,7 +190,7 @@ export const IntegratedSession = () => {
       setStrain(null);
       setElapsed(0);
       setPhase('running');
-      await startInputs();
+      await startInputs(s.models ? !!s.models.voice.available : voiceModelOn);
     } catch (err) {
       setPhase('idle');
       setError(errorMessage(err));
@@ -429,7 +432,22 @@ export const IntegratedSession = () => {
                   <p className="text-[11px] text-gray-500 mt-1">From your last spoken sentence · {voiceStats.clips} clips so far. About 58% accurate on unseen speakers in testing.</p>
                 </>
               ) : voiceStats.last ? (
-                <Pill tone="muted">{voiceStats.last.message || voiceStats.last.status}</Pill>
+                <>
+                  <Pill tone="muted">{voiceStats.last.message || voiceStats.last.status}</Pill>
+                  <p className="text-[11px] text-gray-500 mt-1">{voiceStats.clips} clips sent so far.</p>
+                </>
+              ) : running && segments.suspended ? (
+                <button onClick={segments.unlock} className="text-xs text-amber-300 underline text-left">
+                  Your browser paused the microphone for voice emotion. Click here to turn it on.
+                </button>
+              ) : running && voiceModelOn ? (
+                <p className="text-xs text-gray-500">
+                  {segments.error
+                    ? `Voice emotion could not use the microphone: ${segments.error}`
+                    : segments.active
+                      ? 'Listening for your voice. Speak in full sentences (over 1.5 s) while EMORA is listening. 0 clips so far.'
+                      : 'Starting voice emotion…'}
+                </p>
               ) : (
                 <p className="text-xs text-gray-500">
                   {segments.error ? segments.error : voiceState === 'off' && active ? 'Start talking to EMORA to add your voice.' : 'Measured from what you say to EMORA (sentences over 1.5 s).'}

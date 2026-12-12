@@ -22,6 +22,7 @@ export const useSpeechSegments = ({ onSegment, allowed }: { onSegment: (wav: Blo
   const [active, setActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [level, setLevel] = useState(0);
+  const [suspended, setSuspended] = useState(false);
   const ctxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const nodeRef = useRef<ScriptProcessorNode | null>(null);
@@ -40,18 +41,49 @@ export const useSpeechSegments = ({ onSegment, allowed }: { onSegment: (wav: Blo
     if (ctx && ctx.state !== 'closed') void ctx.close();
     setActive(false);
     setLevel(0);
+    setSuspended(false);
+  }, []);
+
+  /** Create the audio engine during the click itself. Safari only lets a page start audio inside the
+   * user's gesture; by the time the camera and the voice chat have started, that moment has passed. */
+  const prime = useCallback(() => {
+    if (ctxRef.current) return;
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    try {
+      const ctx = new Ctx();
+      void ctx.resume().catch(() => undefined);
+      ctxRef.current = ctx;
+    } catch {
+      /* start() will try again */
+    }
+  }, []);
+
+  /** Resume a context the browser paused (called from any later click on the page). */
+  const unlock = useCallback(() => {
+    const ctx = ctxRef.current;
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().then(() => setSuspended(ctx.state !== 'running')).catch(() => undefined);
+    }
   }, []);
 
   const start = useCallback(async () => {
-    if (ctxRef.current) return true;
+    if (streamRef.current) return true;
     setError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new Ctx();
-      if (ctx.state === 'suspended') await ctx.resume();
+      const ctx = ctxRef.current && ctxRef.current.state !== 'closed' ? ctxRef.current : new Ctx();
+      if (ctx.state === 'suspended') {
+        try {
+          await ctx.resume();
+        } catch {
+          /* resumed later by unlock() */
+        }
+      }
+      setSuspended(ctx.state !== 'running');
+      ctx.onstatechange = () => setSuspended(ctx.state === 'suspended');
       const src = ctx.createMediaStreamSource(stream);
       const node = ctx.createScriptProcessor(2048, 1, 1);
       const rate = ctx.sampleRate;
@@ -125,5 +157,5 @@ export const useSpeechSegments = ({ onSegment, allowed }: { onSegment: (wav: Blo
 
   useEffect(() => stop, [stop]);
 
-  return { active, error, level, start, stop };
+  return { active, error, level, suspended, prime, unlock, start, stop };
 };
