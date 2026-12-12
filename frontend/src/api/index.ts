@@ -123,7 +123,7 @@ export const speechApi = {
 
 export const assessmentsApi = {
   models: () =>
-    data<{ face: ModelStatus; voice: ModelStatus; speech: ModelStatus }>(apiClient.get('/api/assessments/models')),
+    data<{ face: ModelStatus; voice: ModelStatus; speech: ModelStatus; face_lab?: boolean }>(apiClient.get('/api/assessments/models')),
   start: () => data<AssessmentSession>(apiClient.post('/api/assessments')),
   list: () => data<{ items: AssessmentSession[] }>(apiClient.get('/api/assessments')),
   frame: (id: string, blob: Blob) => {

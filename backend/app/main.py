@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.core.errors import install_error_handlers
 from app.routers import (
+    face_lab,
     assessments,
     auth,
     chat,
@@ -47,7 +48,7 @@ def create_app() -> FastAPI:
     )
     install_error_handlers(app)
     for r in (health, auth, users, dashboard, journal, checkins, chat, assessments, stress, speech, insights,
-              reports, contacts, sos, support, habits, social, messages):
+              reports, contacts, sos, support, habits, social, messages, face_lab):
         app.include_router(r.router)
     return app
 

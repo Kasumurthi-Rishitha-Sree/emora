@@ -209,3 +209,10 @@ Habit XP is recalculated for the whole day each time a habit is logged or delete
 - `text-onaccent` keeps text white on solid coloured buttons in both modes.
 - Frosted cards use `.glass` / `.glass-strong`, with colour clouds behind the page (body::before). The Plus Jakarta Sans font is bundled with the app.
 - Navigation is a labelled sidebar on large screens and a slide-out menu on phones.
+
+## Face Analysis Lab (demo only)
+
+- When `FACE_LAB=true`, every face frame in a live session is recorded under `backend/face_lab_data/<session>/`: a small JPEG thumbnail with the face box drawn on it (green if kept, red if dropped), and a line in `frames.jsonl` with the quality checks against their thresholds, the raw 7-class and mapped probabilities, and the accept/drop reason.
+- When the session is saved, `summary.json` records the confidence-weighted aggregation step by step, the projection onto the 5 shared labels, the face weight in the fusion, and the strain estimate.
+- The page at `/face-lab` (one static HTML file, no outside libraries) polls for newly saved sessions and shows a top-right notification that opens the breakdown.
+- Safeguards: it is off by default, only reachable from the same computer, discarded sessions are deleted, there is a "Delete all lab data" button, the folder is git-ignored, and the live session page shows a notice while it is on.

@@ -199,7 +199,7 @@ export interface AssessmentSession {
   consolidated: Consolidated | null;
   audio_results: ModalityPrediction[];
   face_frames: number;
-  models?: { face: ModelStatus; voice: ModelStatus; speech: ModelStatus };
+  models?: { face: ModelStatus; voice: ModelStatus; speech: ModelStatus; face_lab?: boolean };
   strain_checkin?: WellbeingAlert | null;
 }
 

@@ -18,7 +18,7 @@ import { Meter, Notice, Pill, SourceBadge, Unavailable } from '../components/ui'
 import { accentHex, borderRgba, emotionColor, glow } from '../utils/theme';
 
 type Phase = 'idle' | 'starting' | 'running' | 'paused' | 'ending' | 'saving';
-type Models = { face: ModelStatus; voice: ModelStatus; speech: ModelStatus };
+type Models = { face: ModelStatus; voice: ModelStatus; speech: ModelStatus; face_lab?: boolean };
 
 const STRAIN_POLL_MS = 8000;
 const BREATHING_COOLDOWN_MS = 10 * 60 * 1000;
@@ -397,8 +397,18 @@ export const IntegratedSession = () => {
             {camera.state !== 'on' && cameraWanted && faceAvailable && (
               <div className="text-center text-gray-500 py-10">
                 <Camera size={44} className="mx-auto mb-3 opacity-50" />
-                <p className="text-sm">The camera starts with the session. Frames are analysed once and never stored as images.</p>
+                <p className="text-sm">
+                  {models?.face_lab
+                    ? 'The camera starts with the session.'
+                    : 'The camera starts with the session. Frames are analysed once and never stored as images.'}
+                </p>
               </div>
+            )}
+            {models?.face_lab && (
+              <p className="mt-3 text-xs text-amber-300" data-testid="face-lab-notice">
+                Face Lab demo mode is on: small copies of each frame and their measurements are kept on this computer for the
+                analysis view (localhost:8000/face-lab). Turn off FACE_LAB in the backend settings to stop this.
+              </p>
             )}
           </div>
 

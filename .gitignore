@@ -32,3 +32,6 @@ site-packages/
 backend/emora.db
 .pytest_cache/
 frontend/node_modules/
+
+# Face Analysis Lab (demo only, local thumbnails)
+backend/face_lab_data/

@@ -12,6 +12,7 @@ from app.core.timeutil import iso
 from app.db import get_db
 from app.deps import get_current_user
 from app.models import AssessmentSession, ModalityPrediction, User, utcnow
+from app.services import face_lab
 from app.services.face_model import FaceExpressionModel, get_face_model
 from app.services.fusion import FUSION_VERSION, aggregate_face, describe, fuse
 from app.services.model_registry import VOICE_UNAVAILABLE, voice_slot
@@ -63,6 +64,7 @@ def model_statuses(face: FaceExpressionModel, transcriber: Transcriber) -> dict:
         "face": {"available": face.available, "version": face.version,
                  "message": "ready" if face.available else face.unavailable_reason},
         "voice": voice_slot.status().as_dict(),
+        "face_lab": face_lab.enabled(),
         "speech": {"available": transcriber.available, "version": transcriber.version,
                    "message": "ready" if transcriber.available else transcriber.unavailable_reason},
     }
@@ -108,6 +110,8 @@ def face_frame(sid: str, image: UploadFile = File(...), user: User = Depends(get
     if not data:
         raise APIError(422, "empty_image", "No image data received.")
     r = face.predict(data)
+    if r.status != "unavailable":
+        face_lab.record_frame(s.id, data, r)  # no-op unless FACE_LAB=true
     if r.status == "unavailable":
         # nothing to store per frame; the model simply is not there
         return {"status": "unavailable", "message": r.message}
@@ -169,6 +173,7 @@ def discard(sid: str, user: User = Depends(get_current_user), db: Session = Depe
     """'Discard' at the end of a live session: deletes the session and everything recorded in it."""
     db.delete(_get_session(db, user, sid))
     db.commit()
+    face_lab.discard_session(sid)
 
 
 @router.post("/{sid}/audio")
@@ -290,6 +295,7 @@ def complete(sid: str, background: BackgroundTasks, user: User = Depends(get_cur
     s.status = "completed"
     s.completed_at = utcnow()
     db.commit()
+    face_lab.finish_session(s.id, consolidated, iso(s.started_at), user.display_name)
     from app.services import gamification
 
     gamification.award_event(db, user, "session", s.id)

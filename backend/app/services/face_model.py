@@ -31,6 +31,8 @@ class FaceResult:
     confidence: float | None = None
     quality: dict = field(default_factory=dict)
     message: str | None = None
+    raw_probabilities: dict[str, float] | None = None  # model output before label mapping (Face Lab)
+    face_box: list[int] | None = None  # [x, y, w, h] in the original frame (Face Lab)
 
 
 Classifier = Callable[[object], dict[str, float]]  # PIL image -> {label: prob}
@@ -105,7 +107,7 @@ class FaceExpressionModel:
             return FaceResult("invalid_image", message="The camera frame could not be decoded.")
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         brightness = float(gray.mean())
-        quality: dict = {"brightness": round(brightness, 1)}
+        quality: dict = {"brightness": round(brightness, 1), "frame_size": [int(frame.shape[1]), int(frame.shape[0])]}
         if brightness < MIN_BRIGHTNESS:
             return FaceResult("low_quality", quality=quality, message="Too dark to see your face clearly.")
 
@@ -116,27 +118,30 @@ class FaceExpressionModel:
             return FaceResult("no_face", quality=quality, message="No face detected in the frame.")
         x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
         quality["face_px"] = int(min(w, h))
+        box = [int(x), int(y), int(w), int(h)]
         if min(w, h) < MIN_FACE_PX:
-            return FaceResult("low_quality", quality=quality, message="Face is too small; move closer to the camera.")
+            return FaceResult("low_quality", quality=quality, message="Face is too small; move closer to the camera.",
+                              face_box=box)
         face_gray = gray[y:y + h, x:x + w]
         sharpness = float(cv2.Laplacian(face_gray, cv2.CV_64F).var())
         quality["sharpness"] = round(sharpness, 1)
         if sharpness < MIN_SHARPNESS:
-            return FaceResult("low_quality", quality=quality, message="Image is too blurry.")
+            return FaceResult("low_quality", quality=quality, message="Image is too blurry.", face_box=box)
 
         face_rgb = cv2.cvtColor(frame[y:y + h, x:x + w], cv2.COLOR_BGR2RGB)
         try:
             raw = self._classifier(Image.fromarray(face_rgb))  # type: ignore[misc]
         except Exception as exc:  # noqa: BLE001
             log.error("face inference failed: %s", type(exc).__name__)
-            return FaceResult("error", quality=quality, message="Facial-expression inference failed.")
+            return FaceResult("error", quality=quality, message="Facial-expression inference failed.", face_box=box)
         probs: dict[str, float] = {}
         for label, p in raw.items():
             key = LABEL_MAP.get(label.lower(), label.lower())
             probs[key] = probs.get(key, 0.0) + float(p)
         total = sum(probs.values()) or 1.0
         probs = {k: round(v / total, 4) for k, v in probs.items()}
-        return FaceResult("ok", probabilities=probs, confidence=round(max(probs.values()), 4), quality=quality)
+        return FaceResult("ok", probabilities=probs, confidence=round(max(probs.values()), 4), quality=quality,
+                          raw_probabilities={k: round(float(v), 4) for k, v in raw.items()}, face_box=box)
 
 
 _face_model: FaceExpressionModel | None = None

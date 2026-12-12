@@ -25,13 +25,21 @@ export const EmotionRing = ({ emotions, centerLabel = 'Expressions' }: EmotionRi
           </Pie>
           <Tooltip
             formatter={(v: number, n: string) => [`${v}%`, n]}
-            contentStyle={{ backgroundColor: '#1e293b', border: '1px solid #00ffff', borderRadius: '8px', color: '#fff' }}
+            contentStyle={{ backgroundColor: 'var(--glass-strong)', border: '1px solid var(--glass-border)', borderRadius: 12, color: 'rgb(var(--c-n-100))' }}
+            wrapperStyle={{ zIndex: 10 }}
           />
         </PieChart>
       </ResponsiveContainer>
       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-        <div className="text-center">
-          <div className="text-xl font-bold text-cyan-400">{centerLabel}</div>
+        <div className="text-center max-w-[104px]">
+          {data[0] ? (
+            <>
+              <div className="text-base font-semibold capitalize text-gray-100 leading-tight truncate">{data[0].name}</div>
+              <div className="text-xs text-gray-400">{data[0].value}%</div>
+            </>
+          ) : (
+            <div className="text-xs text-gray-400">{centerLabel}</div>
+          )}
         </div>
       </div>
     </motion.div>
