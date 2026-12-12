@@ -244,6 +244,7 @@ export interface Insights {
   timeline: TimelineDay[];
   emotion_lines: { keys: string[]; days: ({ date: string } & Record<string, number | string>)[]; note: string };
   strain_by_day: { date: string; avg_strain: number; sessions: number }[];
+  strain_sessions: { at: string; date: string; local_time: string; score: number; level: string | null }[];
   events: { at: string; local_time: string; date: string; source: string; emotions: string[]; detail: string | null }[];
   assessments: {
     completed: number;

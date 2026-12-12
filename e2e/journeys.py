@@ -307,9 +307,12 @@ def session_discard(page):
 @step("A7 insights combine records; PDF downloads")
 def insights(page):
     page.goto(f"{APP}/insights")
-    expect(page.get_by_text("Check-in feelings")).to_be_visible(timeout=10000)
+    expect(page.get_by_text("Emotional strain over time")).to_be_visible(timeout=10000)
     expect(page.get_by_text("1 corrected by you")).to_be_visible()
-    expect(page.get_by_text("Stress evaluation not available").first).to_be_visible()
+    # cards for things EMORA does not measure, or that read badly, are gone
+    for gone in ("Check-in feelings", "Emotion trends by day", "Stress evaluation not available"):
+        expect(page.get_by_text(gone)).to_have_count(0)
+    expect(page.get_by_role("heading", name="Assessments")).to_have_count(0)
     page.get_by_role("button", name="Summarise").click()
     expect(page.get_by_text(re.compile("not enough data yet"))).to_be_visible(timeout=20000)
     with page.expect_download() as dl:
@@ -318,9 +321,8 @@ def insights(page):
     with open(path, "rb") as f:
         data = f.read()
     assert data.startswith(b"%PDF") and len(data) > 1500, len(data)
-    # line trends per day + timestamped emotion timeline
-    expect(page.get_by_text("Emotion trends by day")).to_be_visible()
-    expect(page.get_by_test_id("emotion-trends").locator(".recharts-legend-item-text", has_text="anxious")).to_be_visible()
+    # strain per saved session + timestamped emotion timeline
+    expect(page.get_by_test_id("strain-trend").locator(".recharts-line-dot").first).to_be_visible()
     expect(page.get_by_role("cell", name=re.compile(r"\d{1,2}:\d\d (AM|PM)")).first).to_be_visible()
     expect(page.get_by_role("cell", name="Check-in").first).to_be_visible()
     shot(page, "07-insights")

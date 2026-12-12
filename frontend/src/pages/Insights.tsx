@@ -1,23 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Brain, Download, HeartPulse, Leaf, Sparkles } from 'lucide-react';
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { BarChart3, Download, Leaf, Sparkles } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { insightsApi } from '../api';
 import { errorMessage } from '../api/client';
 import type { EmotionCount, Insights as InsightsData } from '../api/types';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { LoadingSpinner } from '../components/LoadingSpinner';
-import { GlassCard, Notice, PageShell, Pill, SmallButton, SourceBadge, Unavailable } from '../components/ui';
-import { VALENCE_COLORS, emotionColor, fmtDate } from '../utils/theme';
+import { GlassCard, Notice, PageShell, Pill, SmallButton, SourceBadge } from '../components/ui';
+import { VALENCE_COLORS, emotionColor } from '../utils/theme';
 
 const RANGES = [7, 30, 90, 365];
-// one quiet hue in several shades, told apart by dash pattern as well as tone
-const SERIES = ['#6f66e0', '#9a93ee', '#4d45b0', '#b9b5d6', '#7f7b99'];
-const DASHES = ['', '6 4', '2 3', '10 4 2 4', '4 2'];
-const SOURCE_LABEL: Record<string, string> = { 'check-in': 'Check-in', journal: 'Journal', 'live session': 'Live session' };
-const fmtDay = (iso: string, long = false) => {
-  const d = new Date(`${iso}T00:00:00`);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, long ? { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
+const fmtSession = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 };
+const strainChange = (rows: { score: number }[]) => {
+  if (rows.length < 2) return ' Save more sessions to see the trend.';
+  const diff = rows[rows.length - 1].score - rows[0].score;
+  if (Math.abs(diff) < 10) return ' Your estimate has stayed about the same.';
+  return diff < 0 ? ` Your latest session is ${-diff} points lower than your first.` : ` Your latest session is ${diff} points higher than your first.`;
+};
+const SOURCE_LABEL: Record<string, string> = { 'check-in': 'Check-in', journal: 'Journal', 'live session': 'Live session' };
 const tooltipStyle = { backgroundColor: 'var(--glass-strong)', border: '1px solid var(--glass-border)', borderRadius: 12, color: 'rgb(var(--c-n-100))', backdropFilter: 'blur(12px)' };
 
 const FrequencyChart = ({ data }: { data: EmotionCount[] }) => (
@@ -86,7 +89,7 @@ export const Insights = () => {
   return (
     <PageShell
       title="Insights"
-      subtitle="Patterns from your own check-ins, journal and assessments."
+      subtitle="Patterns from your own check-ins, journal and live sessions."
       actions={
         <>
           {RANGES.map((r) => (
@@ -110,7 +113,7 @@ export const Insights = () => {
               {[
                 ['Check-ins', data.sufficiency.checkins],
                 ['Journal entries analysed', data.sufficiency.journal_analyzed],
-                ['Assessments', data.sufficiency.assessments],
+                ['Live sessions', data.sufficiency.assessments],
                 ['Days with data', data.sufficiency.days_with_data],
               ].map(([label, v]) => (
                 <div key={label as string} className="rounded-xl border border-slate-700 bg-slate-800/40 p-4">
@@ -167,38 +170,32 @@ export const Insights = () => {
             </GlassCard>
           )}
 
-          {data.emotion_lines.days.length > 0 && (
-            <GlassCard title="Emotion trends by day" right={<SourceBadge kind="computed" />} className="lg:col-span-2">
-              <div className="h-72" data-testid="emotion-trends">
-                <ResponsiveContainer>
-                  <LineChart data={data.emotion_lines.days}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickFormatter={(d) => fmtDay(d)} />
-                    <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
-                    <Tooltip contentStyle={tooltipStyle} labelFormatter={(d) => fmtDay(String(d), true)} />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
-                    {data.emotion_lines.keys.map((k, i) => (
-                      <Line key={k} type="monotone" dataKey={k} stroke={SERIES[i % SERIES.length]} strokeDasharray={DASHES[i % DASHES.length]} strokeWidth={2} dot={{ r: 3 }} connectNulls />
-                    ))}
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-              <p className="text-xs text-gray-500 mt-2">{data.emotion_lines.note} Days without records are left out.</p>
-              {data.strain_by_day.length > 0 && (
-                <div className="h-40 mt-4">
-                  <div className="text-xs text-gray-400 mb-1">Average emotional strain estimate per day (saved live sessions)</div>
+          <GlassCard title="Emotional strain over time" right={<SourceBadge kind="computed" />} className="lg:col-span-2">
+            {data.strain_sessions.length > 0 ? (
+              <>
+                <div className="h-64" data-testid="strain-trend">
                   <ResponsiveContainer>
-                    <LineChart data={data.strain_by_day}>
-                      <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickFormatter={(d) => fmtDay(d)} />
-                      <YAxis domain={[0, 100]} stroke="#64748b" fontSize={11} />
-                      <Tooltip contentStyle={tooltipStyle} labelFormatter={(d) => fmtDay(String(d), true)} />
-                      <Line type="monotone" dataKey="avg_strain" name="strain estimate" stroke="#6f66e0" strokeWidth={2} dot />
+                    <LineChart data={data.strain_sessions.map((r) => ({ ...r, label: fmtSession(r.at) }))} margin={{ top: 10, right: 16, bottom: 0, left: -10 }}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="label" stroke="#64748b" fontSize={11} interval="preserveStartEnd" />
+                      <YAxis domain={[0, 100]} ticks={[0, 35, 60, 100]} stroke="#64748b" fontSize={11} />
+                      <ReferenceLine y={60} stroke="#a9a5c4" strokeDasharray="4 4" label={{ value: 'high', position: 'insideTopRight', fontSize: 11, fill: '#8e8ba6' }} />
+                      <ReferenceLine y={35} stroke="#c9c6da" strokeDasharray="4 4" label={{ value: 'moderate', position: 'insideTopRight', fontSize: 11, fill: '#8e8ba6' }} />
+                      <Tooltip contentStyle={tooltipStyle} labelFormatter={(_, p) => (p?.[0]?.payload as { local_time?: string })?.local_time ?? ''}
+                        formatter={(v, _n, item) => [`${v} (${(item?.payload as { level?: string })?.level ?? ''})`, 'strain estimate']} />
+                      <Line type="monotone" dataKey="score" name="strain estimate" stroke="#6f66e0" strokeWidth={2.5} dot={{ r: 4 }} activeDot={{ r: 6 }} />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
-              )}
-            </GlassCard>
-          )}
+                <p className="text-xs text-gray-500 mt-2">
+                  One point per saved live session ({data.strain_sessions.length}), oldest to newest. Below 35 is low, 35-59 moderate, 60 and above high.
+                  {strainChange(data.strain_sessions)}
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-gray-400">Save a live session to see how your emotional strain estimate changes over time.</p>
+            )}
+          </GlassCard>
 
           {data.events.length > 0 && (
             <GlassCard title="Emotion timeline" right={<SourceBadge kind="computed" />} className="lg:col-span-2">
@@ -232,20 +229,6 @@ export const Insights = () => {
             </GlassCard>
           )}
 
-          <GlassCard title="Check-in feelings" right={<SourceBadge kind="computed" />}>
-            {data.checkins.count ? (
-              <>
-                <FrequencyChart data={data.checkins.emotion_frequency} />
-                <p className="text-sm text-gray-400 mt-2">
-                  {data.checkins.count} check-in{data.checkins.count === 1 ? '' : 's'} · average intensity {data.checkins.avg_intensity ?? 'not recorded'}
-                  {data.checkins.avg_intensity !== null && ' / 5'}
-                </p>
-              </>
-            ) : (
-              <p className="text-sm text-gray-400">No check-ins in this period.</p>
-            )}
-          </GlassCard>
-
           <GlassCard title="Journal emotions" right={<SourceBadge kind="ai" />}>
             {data.journal.analyzed ? (
               <>
@@ -259,39 +242,6 @@ export const Insights = () => {
               </>
             ) : (
               <p className="text-sm text-gray-400">{data.journal.entries_saved} saved entries, none analysed in this period.</p>
-            )}
-          </GlassCard>
-
-          <GlassCard title="Assessments" icon={<Brain size={20} />} right={<SourceBadge kind="rules" />}>
-            {data.assessments.completed ? (
-              <div className="space-y-2">
-                {data.assessments.items.slice().reverse().map((a) => (
-                  <div key={a.id} className="flex items-center justify-between text-sm border-b border-slate-800 pb-2">
-                    <span className="text-gray-400">{fmtDate(a.date)}</span>
-                    <span className="capitalize text-white">{a.dominant || 'insufficient data'}</span>
-                    <Pill tone={a.reliability === 'medium' || a.reliability === 'high' ? 'info' : 'warn'}>{a.reliability}</Pill>
-                  </div>
-                ))}
-                <p className="text-xs text-gray-500">{data.assessments.note}</p>
-              </div>
-            ) : (
-              <p className="text-sm text-gray-400">No completed assessments in this period.</p>
-            )}
-          </GlassCard>
-
-          <GlassCard title="Stress" icon={<HeartPulse size={20} />}>
-            {data.stress.available || data.stress.count ? (
-              <div className="space-y-2 text-sm">
-                <SourceBadge kind="ml" />
-                {data.stress.items.map((s) => (
-                  <div key={s.date} className="flex justify-between border-b border-slate-800 pb-1">
-                    <span className="text-gray-400">{fmtDate(s.date)}</span>
-                    <span className="text-white">{JSON.stringify(s.output)}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <Unavailable title={data.stress.message} message="Stress Evaluator V2 (a validated stress model) is not connected. The emotional strain estimate from live sessions above is a separate, labelled estimate." />
             )}
           </GlassCard>
 

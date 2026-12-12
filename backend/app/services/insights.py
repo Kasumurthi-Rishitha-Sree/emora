@@ -131,12 +131,16 @@ def compute(db: Session, user: User, days: int, start: datetime | None = None) -
     assess_items = []
     s_daily: dict[date, Counter] = defaultdict(Counter)
     strain_daily: dict[date, list[float]] = defaultdict(list)
+    strain_sessions: list[dict] = []
     for s in sessions:
         fusion = (s.consolidated or {}).get("fusion", {})
         strain = (s.consolidated or {}).get("strain") or {}
         d = _local_day(s.started_at, zone)
         if strain.get("score") is not None:
             strain_daily[d].append(float(strain["score"]))
+            strain_sessions.append({"at": iso(s.started_at), "date": d.isoformat(),
+                                    "local_time": _fmt_local(s.started_at, zone),
+                                    "score": round(float(strain["score"])), "level": strain.get("level")})
         if fusion.get("status") == "ok":
             dom[fusion["dominant"]] += 1
             s_daily[d][fusion["dominant"]] += 1
@@ -225,6 +229,8 @@ def compute(db: Session, user: User, days: int, start: datetime | None = None) -
                           "note": "How many times each of your most frequent emotions was recorded per day "
                                   "(check-ins, journal reflections and saved live sessions)."},
         "strain_by_day": strain_by_day,
+        # every saved live session in order, so changes show even within a single day
+        "strain_sessions": sorted(strain_sessions, key=lambda r: r["at"] or ""),
         "events": events[:MAX_EVENTS],
         "assessments": {"completed": len(sessions), "dominant_expression_frequency": dict(dom),
                         "items": assess_items[-20:],
