@@ -167,6 +167,8 @@ def test_live_session_text_and_strain_endpoints(client, auth, gemini_client):
     done = client.post(f"/api/assessments/{sid}/complete", headers=auth).json()
     c = done["consolidated"]
     assert c["strain"]["score"] == s["score"] and "text" in c["available_modalities"]
+    # live speech is transcribed in the browser and rated as text: "speech" is not reported missing
+    assert "speech" not in c["missing_modalities"] and c["modalities"]["speech"]["status"] == "browser"
     assert done["strain_checkin"] is None
 
 

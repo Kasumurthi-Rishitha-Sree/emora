@@ -256,6 +256,10 @@ def complete(sid: str, background: BackgroundTasks, user: User = Depends(get_cur
     if transcripts:
         speech_agg = {"status": "transcribed", "transcript": " ".join(transcripts),
                       "message": "speech transcribed; spoken words are not scored for emotion in this version"}
+    elif not speeches and any(p.modality == "text" for p in preds):
+        # Live sessions: the browser transcribes speech and the words are rated under "text",
+        # so there is no separate server transcript, and nothing is missing.
+        speech_agg = {"status": "browser", "message": "speech was transcribed in your browser and rated under text"}
     else:
         speech_agg = {"status": speeches[-1].status if speeches else "not_provided",
                       "message": (speeches[-1].message if speeches else "no recording")}
@@ -268,7 +272,9 @@ def complete(sid: str, background: BackgroundTasks, user: User = Depends(get_cur
                  if agg.get("status") == "ok"]
     if transcripts:
         available.append("speech")
-    missing = [m for m in ("face", "voice", "text", "speech") if m not in available]
+    # "speech" is only a separate input when a recording was sent for server transcription.
+    checked = ("face", "voice", "text", "speech") if speeches else ("face", "voice", "text")
+    missing = [m for m in checked if m not in available]
     consolidated = {
         "assessment_version": FUSION_VERSION,
         "modalities": {"face": face_agg, "voice": voice_agg, "text": text_agg, "speech": speech_agg},
