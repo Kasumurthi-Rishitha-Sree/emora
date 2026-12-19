@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Brain, ShieldCheck, Smile } from 'lucide-react';
-import { dashboardApi, Dashboard as DashboardData } from '../api';
+import { Brain, HeartHandshake, ShieldCheck, Smile } from 'lucide-react';
+import { dashboardApi, reachOutApi, Dashboard as DashboardData, type ReachOutSummary } from '../api';
 import { errorMessage } from '../api/client';
 import { CheckInWidget } from '../components/CheckInWidget';
 import { ErrorDisplay } from '../components/ErrorDisplay';
@@ -13,10 +13,12 @@ import { fmtDate } from '../utils/theme';
 export const Dashboard = () => {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reach, setReach] = useState<ReachOutSummary | null>(null);
 
   const load = useCallback(() => {
     setError(null);
     dashboardApi.get().then(setData).catch((e) => setError(errorMessage(e)));
+    reachOutApi.summary().then(setReach).catch(() => undefined);
   }, []);
 
   useEffect(load, [load]);
@@ -63,6 +65,14 @@ export const Dashboard = () => {
             </Link>
           </GlassCard>
 
+          {reach && (
+            <GlassCard title="Reached out this week" icon={<HeartHandshake size={20} />} delay={0.07}>
+              <div className="text-3xl font-bold text-gray-100" data-testid="dash-reach">{reach.week.count}</div>
+              <div className="text-sm text-gray-400">{reach.week.count === 1 ? 'time' : 'times'} you reached out to someone</div>
+              {reach.nudges[0] && <p className="text-sm text-gray-300 mt-2">{reach.nudges[0].message}</p>}
+              <Link to="/reach-out" className="text-sm text-cyan-300 hover:text-cyan-100 underline mt-3 inline-block">Help me say it</Link>
+            </GlassCard>
+          )}
           <GlassCard title="Safety net" icon={<ShieldCheck size={20} />} delay={0.1}>
             {data.safety_net.contacts_ready > 0 ? (
               <p className="text-sm text-gray-300">

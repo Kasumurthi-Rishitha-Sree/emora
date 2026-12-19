@@ -9,6 +9,7 @@ import { Login } from './pages/Login';
 
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
 const IntegratedSession = lazy(() => import('./pages/IntegratedSession').then((m) => ({ default: m.IntegratedSession })));
+const ReachOut = lazy(() => import('./pages/ReachOut').then((m) => ({ default: m.ReachOut })));
 const Contacts = lazy(() => import('./pages/Contacts').then((m) => ({ default: m.Contacts })));
 const Sos = lazy(() => import('./pages/Sos').then((m) => ({ default: m.Sos })));
 
@@ -39,6 +40,7 @@ function AppRoutes() {
           <Route path="/login" element={<Login />} />
           <Route path="/dashboard" element={P(<Dashboard />)} />
           <Route path="/session" element={P(<IntegratedSession />)} />
+          <Route path="/reach-out" element={P(<ReachOut />)} />
           <Route path="/contacts" element={P(<Contacts />)} />
           <Route path="/sos" element={P(<Sos />)} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

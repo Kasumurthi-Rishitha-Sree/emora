@@ -1,7 +1,7 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import {
-  Brain, LayoutDashboard, LogOut, Menu, Monitor, Moon, ShieldAlert, Sun, UserCheck, X, type LucideIcon,
+  Brain, HeartHandshake, LayoutDashboard, LogOut, Menu, Monitor, Moon, ShieldAlert, Sun, UserCheck, X, type LucideIcon,
 } from 'lucide-react';
 import { useTheme, type ThemeMode } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
@@ -14,6 +14,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     items: [
       { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { path: '/session', label: 'Live session', icon: Brain },
+      { path: '/reach-out', label: 'Reach out', icon: HeartHandshake },
       { path: '/contacts', label: 'Trusted contacts', icon: UserCheck },
     ],
   },

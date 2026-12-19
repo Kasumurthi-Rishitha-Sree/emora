@@ -30,7 +30,7 @@ const CONV_KEY = 'emora_conversation_id';
 const GREETING = "How are you feeling today? What's on your mind?";
 
 const ACTION_LINKS: Record<string, { label: string; to: string }> = {
-  contact_trusted_person: { label: 'Your trusted contacts', to: '/contacts' },
+  contact_trusted_person: { label: 'Help me message someone', to: '/reach-out' },
   crisis_resources: { label: 'Helplines and SOS', to: '/sos' },
   sos: { label: 'Open SOS', to: '/sos' },
 };

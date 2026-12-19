@@ -127,6 +127,20 @@ class XPEvent(Base):
     __table_args__ = (UniqueConstraint("user_id", "key", name="uq_xp_user_key"), Index("ix_xp_user_day", "user_id", "day"))
 
 
+class ConnectionAction(Base):
+    """A step the person took towards another human (reach-out-v1): a message sent from a
+    "Help me say it" draft, a courage-ladder step, or acting on a reconnect nudge. Self-reported."""
+
+    __tablename__ = "connection_actions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = _uid_fk()
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # message | ladder | reconnect
+    step: Mapped[int | None] = mapped_column(Integer, nullable=True)  # ladder step 1-5
+    person: Mapped[str | None] = mapped_column(String(100), nullable=True)  # a name the user typed or picked
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (Index("ix_connection_user_time", "user_id", "created_at"),)
+
+
 class UserBadge(Base):
     __tablename__ = "user_badges"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
