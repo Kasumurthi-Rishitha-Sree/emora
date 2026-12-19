@@ -21,6 +21,7 @@ const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m
 const Habits = lazy(() => import('./pages/Habits').then((m) => ({ default: m.Habits })));
 const Community = lazy(() => import('./pages/Community').then((m) => ({ default: m.Community })));
 const Messages = lazy(() => import('./pages/Messages').then((m) => ({ default: m.Messages })));
+const ReachOut = lazy(() => import('./pages/ReachOut').then((m) => ({ default: m.ReachOut })));
 const UserProfile = lazy(() => import('./pages/UserProfile').then((m) => ({ default: m.UserProfile })));
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
@@ -57,6 +58,7 @@ function AppRoutes() {
           <Route path="/analytics" element={<Navigate to="/insights" replace />} />
           <Route path="/wellness" element={P(<Wellness />)} />
           <Route path="/consultation" element={P(<Consultation />)} />
+          <Route path="/reach-out" element={P(<ReachOut />)} />
           <Route path="/contacts" element={P(<Contacts />)} />
           <Route path="/sos" element={P(<Sos />)} />
           <Route path="/settings" element={P(<Settings />)} />

@@ -407,6 +407,22 @@ def crisis_alerts(page):
     shot(page, "09b-contacts-alerts")
 
 
+@step("G1 reach out: drafts for a real person, I sent it, courage ladder, weekly count")
+def reach_out(page):
+    page.goto(f"{APP}/reach-out")
+    expect(page.get_by_text(re.compile("reached out to Ravi in a while"))).to_be_visible(timeout=10000)  # reconnect nudge
+    page.get_by_placeholder("A name, e.g. Priya").fill("Priya")
+    page.get_by_role("button", name="Write it for me").click()
+    expect(page.get_by_text("(test double) Hey Priya, I miss you.")).to_be_visible(timeout=20000)
+    page.get_by_role("button", name="I sent it").first.click()
+    expect(page.get_by_test_id("reach-week")).to_have_text("1", timeout=10000)
+    page.get_by_role("button", name="I did this").click()
+    expect(page.get_by_text("Step 1 done", exact=False).first).to_be_visible(timeout=10000)
+    shot(page, "18-reach-out")
+    page.goto(f"{APP}/dashboard")
+    expect(page.get_by_test_id("dash-reach")).to_have_text("2", timeout=10000)
+
+
 @step("C2 SOS with location: event, email with map link, real status, cancel")
 def sos(page):
     before = smtp_log().count("SOS from Asha")
@@ -618,7 +634,7 @@ if __name__ == "__main__":
         TOKEN[0] = page.evaluate("localStorage.getItem('emora_token')") or ""
         for fn in (checkin, journal, reflect, correct, gemini_down_journal, chat, crisis, method_request, chat_history,
                    voice_chat, chat_down, assessment, session_discard,
-                   insights, wellness, dashboard_report, contacts, crisis_alerts, sos, sos_idem, sos_email_down, isolation, friends, logout):
+                   insights, wellness, dashboard_report, contacts, crisis_alerts, reach_out, sos, sos_idem, sos_email_down, isolation, friends, logout):
             fn(page)
         browser.close()
     failed = [r for r in RESULTS if not r[1]]

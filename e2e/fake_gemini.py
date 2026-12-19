@@ -19,6 +19,11 @@ def reply_for(system: str, contents: list, json_mode: bool) -> str:
         dist = ({"angry": 0.05, "fear": 0.45, "happy": 0.0, "neutral": 0.05, "sad": 0.45} if heavy
                 else {"angry": 0.0, "fear": 0.05, "happy": 0.25, "neutral": 0.65, "sad": 0.05})
         return json.dumps(dist)
+    if json_mode and "short message to someone they know" in system:  # reach out drafts
+        who = re.search(r"Recipient: ([^.(]+)", " ".join(p.get("text", "") for c in contents for p in c.get("parts", [])))
+        name = (who.group(1).strip() if who else "friend")
+        return json.dumps({"drafts": [f"(test double) Hey {name}, I miss you. Can we talk this week?",
+                                      f"(test double) Hi {name}, thinking of you.", f"(test double) {name}, call later?"]})
     if json_mode:  # journal analysis
         m = re.search(r"<<<\n(.*)\n>>>", last, re.S)
         entry = (m.group(1) if m else last).strip()

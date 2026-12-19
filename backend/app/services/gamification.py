@@ -33,6 +33,7 @@ RULES = {  # source: (xp per event, max events per day)
     "wellness": (10, 3),
     "session": (15, 2),
     "habit_log": (5, 1),
+    "reach_out": (10, 3),  # a message sent to a real person or a courage-ladder step
     "streak": (0, 1),  # amount computed: 2 x current check-in streak, up to 20
 }
 HABIT_GOAL_XP = {"water": 10, "sleep": 10, "exercise": 10, "caffeine": 5, "steps": 10}  # full marks per habit

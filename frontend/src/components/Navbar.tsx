@@ -1,7 +1,7 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import {
-  BarChart3, BookOpen, Brain, Droplet, Home, LayoutDashboard, Leaf, LifeBuoy, LogIn, LogOut, Menu, MessageCircle,
+  BarChart3, BookOpen, Brain, Droplet, HeartHandshake, Home, LayoutDashboard, Leaf, LifeBuoy, LogIn, LogOut, Menu, MessageCircle,
   Monitor, Moon, Settings, ShieldAlert, Sun, Users, X, type LucideIcon,
 } from 'lucide-react';
 import { socialApi } from '../api/community';
@@ -30,6 +30,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
   {
     title: 'People',
     items: [
+      { path: '/reach-out', label: 'Reach out', icon: HeartHandshake },
       { path: '/community', label: 'Community', icon: Users },
       { path: '/messages', label: 'Messages', icon: MessageCircle },
       { path: '/consultation', label: 'Support', icon: LifeBuoy },

@@ -13,6 +13,7 @@ from app.models import (
     AuditLog,
     CheckIn,
     CloseFriendship,
+    ConnectionAction,
     DirectMessage,
     Conversation,
     EmergencyEvent,
@@ -115,6 +116,8 @@ def export_my_data(user: User = Depends(get_current_user), db: Session = Depends
         "interventions": [{"activity_id": i.activity_id, "action": i.action, "source": i.source,
                            "reason": i.reason, "created_at": iso(i.created_at)}
                           for i in rows(InterventionInteraction, InterventionInteraction.created_at)],
+        "connection_actions": [{"kind": a.kind, "step": a.step, "person": a.person, "created_at": iso(a.created_at)}
+                               for a in rows(ConnectionAction, ConnectionAction.created_at)],
         "trusted_contacts": [{"name": c.name, "email": c.email, "relationship": c.relationship_label,
                               "priority": c.priority, "notify_enabled": c.notify_enabled,
                               "verification_status": c.verification_status}

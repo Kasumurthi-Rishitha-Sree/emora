@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity as ActivityIcon, BookOpen, Brain, FileText, Flame, HeartPulse, Leaf, ShieldCheck, Smile, Trophy } from 'lucide-react';
+import { Activity as ActivityIcon, BookOpen, Brain, FileText, Flame, HeartHandshake, HeartPulse, Leaf, ShieldCheck, Smile, Trophy } from 'lucide-react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend } from 'recharts';
-import { dashboardApi, wellnessApi, Dashboard as DashboardData } from '../api';
+import { dashboardApi, reachOutApi, wellnessApi, Dashboard as DashboardData, type ReachOutSummary } from '../api';
 import { errorMessage } from '../api/client';
 import type { Activity } from '../api/types';
 import { CheckInWidget } from '../components/CheckInWidget';
@@ -20,11 +20,13 @@ export const Dashboard = () => {
   const [error, setError] = useState<string | null>(null);
   const [recError, setRecError] = useState<string | null>(null);
   const [community, setCommunity] = useState<MyCommunity | null>(null);
+  const [reach, setReach] = useState<ReachOutSummary | null>(null);
 
   const load = useCallback(() => {
     setError(null);
     dashboardApi.get().then(setData).catch((e) => setError(errorMessage(e)));
     socialApi.me().then(setCommunity).catch(() => undefined);
+    reachOutApi.summary().then(setReach).catch(() => undefined);
     wellnessApi
       .recommendations()
       .then((r) => setRecs(r.items.slice(0, 3)))
@@ -72,6 +74,14 @@ export const Dashboard = () => {
           <GlassCard title="Your report" icon={<FileText size={20} />} delay={0.08}>
             <ReportDownload />
           </GlassCard>
+          {reach && (
+            <GlassCard title="Reached out this week" icon={<HeartHandshake size={20} />} delay={0.07}>
+              <div className="text-4xl font-bold text-white" data-testid="dash-reach">{reach.week.count}</div>
+              <div className="text-sm text-gray-400">{reach.week.count === 1 ? 'time' : 'times'} you reached out to someone</div>
+              {reach.nudges[0] && <p className="text-sm text-gray-300 mt-2">{reach.nudges[0].message}</p>}
+              <Link to="/reach-out" className="text-sm text-cyan-300 hover:text-cyan-100 underline mt-3 inline-block">Help me say it</Link>
+            </GlassCard>
+          )}
           <GlassCard title="Safety net" icon={<ShieldCheck size={20} />} delay={0.1}>
             {data.safety_net.contacts_ready > 0 ? (
               <p className="text-sm text-gray-300">

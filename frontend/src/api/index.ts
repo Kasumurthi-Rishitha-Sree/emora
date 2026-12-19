@@ -182,6 +182,25 @@ export const wellnessApi = {
     ),
 };
 
+export interface ReachOutSummary {
+  version: string;
+  week: { count: number; people: string[] };
+  ladder: { step: number; title: string; detail: string; done: boolean }[];
+  next_step: number | null;
+  nudges: { name: string; relationship: string | null; message: string }[];
+  contacts: { name: string; relationship: string | null }[];
+}
+
+export const reachOutApi = {
+  summary: () => data<ReachOutSummary>(apiClient.get('/api/reach-out')),
+  draft: (body: { person?: string; relationship?: string; situation?: string; tone: 'gentle' | 'direct' | 'light'; language?: string }) =>
+    data<{ drafts: string[]; source: 'ai_generated' | 'template'; model: string | null; safety: Safety | null }>(
+      apiClient.post('/api/reach-out/draft', body, { timeout: 45000 }),
+    ),
+  act: (body: { kind: 'message' | 'ladder' | 'reconnect'; step?: number; person?: string }) =>
+    data<{ id: string; xp: number; summary: ReachOutSummary }>(apiClient.post('/api/reach-out/actions', body)),
+};
+
 export const contactsApi = {
   list: () =>
     data<{ items: Contact[]; shared_during_sos: string[]; never_shared: string[]; checkin_info: string; crisis_info: string }>(
