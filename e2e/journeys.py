@@ -241,14 +241,15 @@ def voice_chat(page):
     ctx.close()
 
 
-@step("D2 chat while Gemini is down preserves the message")
+@step("D2 chat while Gemini is down gets a labelled quick reply, never an error")
 def chat_down(page):
     gemini("down")
     try:
         page.get_by_label("Message").fill("are you there?")
         page.get_by_label("Message").press("Enter")
-        expect(page.get_by_text(re.compile("Your message was saved"))).to_be_visible(timeout=40000)
-        expect(page.get_by_text("not answered")).to_be_visible()
+        expect(page.get_by_text("quick reply while the AI reconnects")).to_be_visible(timeout=40000)
+        expect(page.get_by_text(re.compile("trouble reaching my AI"))).to_be_visible()
+        expect(page.get_by_text("not answered")).to_have_count(0)
     finally:
         gemini("ok")
 

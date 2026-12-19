@@ -61,6 +61,15 @@ const StrainGauge = ({ strain }: { strain: Strain | null }) => {
           <Pill key={m} tone="muted">{m}: not used</Pill>
         ))}
       </div>
+      {strain.comparison && (
+        <p className="text-xs text-gray-400 mt-2" data-testid="strain-comparison">{strain.comparison.message}</p>
+      )}
+      {strain.disagreement && (
+        <div className="mt-3 rounded-lg border p-2 text-xs text-gray-200" style={{ borderColor: 'var(--glass-border)' }} data-testid="masking-note">
+          <span className="font-semibold">{strain.disagreement.kind === 'masking' ? 'Calm face, heavy words' : strain.disagreement.kind === 'happy_words' ? 'Upset face, happy words' : 'Face and words differ'}</span>
+          {' · '}{strain.disagreement.message}
+        </div>
+      )}
     </div>
   );
 };
@@ -500,6 +509,18 @@ export const IntegratedSession = () => {
                   {result.consolidated.strain.score} ({result.consolidated.strain.level})
                 </span>
               </div>
+            )}
+            {result.consolidated.personal?.comparison && (
+              <p className="text-sm text-gray-200" data-testid="result-comparison">Compared with your usual: {result.consolidated.personal.comparison.message}</p>
+            )}
+            {result.consolidated.personal?.disagreement && (
+              <p className="text-sm text-gray-200" data-testid="result-masking">{result.consolidated.personal.disagreement.message}</p>
+            )}
+            {Object.values(result.consolidated.personal?.signals ?? {}).filter((x) => x.message).map((x) => (
+              <p key={x.message} className="text-xs text-gray-400">{x.message}</p>
+            ))}
+            {result.consolidated.personal && !result.consolidated.personal.baseline && (
+              <p className="text-xs text-gray-400">After 3 saved sessions, EMORA will compare you with your own usual range.</p>
             )}
             <p className="text-gray-200">{result.consolidated.summary}</p>
             {result.consolidated.fusion.probabilities && (

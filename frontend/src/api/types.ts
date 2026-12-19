@@ -115,6 +115,27 @@ export interface Strain {
   excluded_modalities: Record<string, string>;
   reliability?: string;
   disclaimer: string;
+  /** Face and words disagree strongly; EMORA trusted the words (personal-v1). */
+  disagreement?: Disagreement | null;
+  /** Compared with the person's own usual range. */
+  comparison?: { position: 'above' | 'within' | 'below'; message: string } | null;
+}
+
+export interface Disagreement {
+  kind: 'masking' | 'happy_words' | 'mismatch';
+  face_strain: number;
+  words_strain: number;
+  message: string;
+}
+
+export interface PersonalResult {
+  version: string;
+  factors: Record<string, number>;
+  signals: Record<string, { factor: number; spread: number; sessions: number; message: string | null }>;
+  disagreement: Disagreement | null;
+  baseline: { usual: number; spread: number; low: number; high: number; sessions: number } | null;
+  comparison: { position: 'above' | 'within' | 'below'; message: string } | null;
+  past_sessions: number;
 }
 
 export interface CheckIn {
@@ -187,6 +208,7 @@ export interface Consolidated {
   missing_modalities: string[];
   fusion: Fusion;
   strain?: Strain;
+  personal?: PersonalResult;
   summary: string;
   disclaimer: string;
 }
@@ -246,6 +268,7 @@ export interface Insights {
   emotion_lines: { keys: string[]; days: ({ date: string } & Record<string, number | string>)[]; note: string };
   strain_by_day: { date: string; avg_strain: number; sessions: number }[];
   strain_sessions: { at: string; date: string; local_time: string; score: number; level: string | null }[];
+  strain_baseline?: { usual: number; spread: number; low: number; high: number; sessions: number } | null;
   events: { at: string; local_time: string; date: string; source: string; emotions: string[]; detail: string | null }[];
   assessments: {
     completed: number;

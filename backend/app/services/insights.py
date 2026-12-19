@@ -21,6 +21,13 @@ UNPLEASANT = {"sad", "lonely", "disappointed", "grieving", "hurt", "anxious", "w
 MIN_POINTS_FOR_TREND = 3
 
 
+def _personal_baseline(sessions) -> dict | None:
+    from app.services.personal import baseline
+
+    done = sorted([s for s in sessions if s.consolidated], key=lambda s: s.started_at)
+    return baseline(done[-30:])
+
+
 def valence(emotion: str) -> str:
     if emotion in PLEASANT:
         return "pleasant"
@@ -231,6 +238,8 @@ def compute(db: Session, user: User, days: int, start: datetime | None = None) -
         "strain_by_day": strain_by_day,
         # every saved live session in order, so changes show even within a single day
         "strain_sessions": sorted(strain_sessions, key=lambda r: r["at"] or ""),
+        # the person's own usual range (personal-v1), shown as a band on the chart
+        "strain_baseline": _personal_baseline(sessions),
         "events": events[:MAX_EVENTS],
         "assessments": {"completed": len(sessions), "dominant_expression_frequency": dict(dom),
                         "items": assess_items[-20:],

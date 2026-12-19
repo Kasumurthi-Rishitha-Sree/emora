@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BarChart3, Download, Leaf, Sparkles } from 'lucide-react';
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { insightsApi } from '../api';
 import { errorMessage } from '../api/client';
 import type { EmotionCount, Insights as InsightsData } from '../api/types';
@@ -179,6 +179,10 @@ export const Insights = () => {
                       <CartesianGrid strokeDasharray="3 3" />
                       <XAxis dataKey="label" stroke="#64748b" fontSize={11} interval="preserveStartEnd" />
                       <YAxis domain={[0, 100]} ticks={[0, 35, 60, 100]} stroke="#64748b" fontSize={11} />
+                      {data.strain_baseline && (
+                        <ReferenceArea y1={data.strain_baseline.low} y2={data.strain_baseline.high} fill="var(--accent, #6157d6)" fillOpacity={0.08}
+                          label={{ value: 'your usual', position: 'insideLeft', fontSize: 11, fill: '#8e8ba6' }} />
+                      )}
                       <ReferenceLine y={60} stroke="#a9a5c4" strokeDasharray="4 4" label={{ value: 'high', position: 'insideTopRight', fontSize: 11, fill: '#8e8ba6' }} />
                       <ReferenceLine y={35} stroke="#c9c6da" strokeDasharray="4 4" label={{ value: 'moderate', position: 'insideTopRight', fontSize: 11, fill: '#8e8ba6' }} />
                       <Tooltip contentStyle={tooltipStyle} labelFormatter={(_, p) => (p?.[0]?.payload as { local_time?: string })?.local_time ?? ''}
@@ -190,6 +194,9 @@ export const Insights = () => {
                 <p className="text-xs text-gray-500 mt-2">
                   One point per saved live session ({data.strain_sessions.length}), oldest to newest. Below 35 is low, 35-59 moderate, 60 and above high.
                   {strainChange(data.strain_sessions)}
+                  {data.strain_baseline && (
+                    <span data-testid="strain-baseline"> The shaded band is your usual range ({data.strain_baseline.low}-{data.strain_baseline.high}), learned from your last {data.strain_baseline.sessions} sessions; EMORA compares you with yourself, not with others.</span>
+                  )}
                 </p>
               </>
             ) : (

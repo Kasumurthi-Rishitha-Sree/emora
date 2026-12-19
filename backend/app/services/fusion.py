@@ -61,8 +61,10 @@ def aggregate_face(frames: list[dict]) -> dict:
             "frames_received": received, "frames_used": len(usable), "frame_status_counts": counts}
 
 
-def fuse(modalities: dict[str, dict]) -> dict:
-    """modalities: {"face": {...}, "voice": {...}, "text": {...}} with status/probabilities/confidence/quality."""
+def fuse(modalities: dict[str, dict], factors: dict[str, float] | None = None) -> dict:
+    """modalities: {"face": {...}, "voice": {...}, "text": {...}} with status/probabilities/confidence/quality.
+    factors: optional per-person weight multipliers (see services/personal.py); they change how much each
+    signal counts, not the reliability score."""
     used, excluded = {}, {}
     for name, base in BASE_WEIGHTS.items():
         m = modalities.get(name)
@@ -78,19 +80,21 @@ def fuse(modalities: dict[str, dict]) -> dict:
         return {"status": "insufficient_data", "fusion_version": FUSION_VERSION, "used_modalities": [],
                 "excluded_modalities": excluded, "probabilities": None, "dominant": None,
                 "overall_reliability": "none", "reliability_score": 0.0}
+    factors = factors or {}
     eff = {n: b * r for n, (b, r) in used.items()}
-    norm = sum(eff.values())
+    mix = {n: eff[n] * float(factors.get(n, 1.0)) for n in used}
+    norm = sum(mix.values())
     fused = {k: 0.0 for k in SHARED}
     for n in used:
         dist, _ = project_shared(modalities[n]["probabilities"])
         for k in SHARED:
-            fused[k] += (eff[n] / norm) * dist[k]
+            fused[k] += (mix[n] / norm) * dist[k]
     fused = {k: round(v, 4) for k, v in fused.items()}
     dominant = max(fused, key=fused.get)
     score = sum(eff.values()) / sum(BASE_WEIGHTS.values())
     level = "high" if score >= 0.6 else "medium" if score >= 0.3 else "low"
     return {"status": "ok", "fusion_version": FUSION_VERSION, "used_modalities": sorted(used),
-            "excluded_modalities": excluded, "weights": {n: round(eff[n] / norm, 4) for n in used},
+            "excluded_modalities": excluded, "weights": {n: round(mix[n] / norm, 4) for n in used},
             "probabilities": fused, "dominant": dominant, "overall_reliability": level,
             "reliability_score": round(score, 4)}
 

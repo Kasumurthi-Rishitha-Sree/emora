@@ -62,8 +62,8 @@ def modalities_from(preds: list[ModalityPrediction]) -> dict:
     }
 
 
-def compute(preds: list[ModalityPrediction]) -> dict:
-    fused = fuse(modalities_from(preds))
+def compute(preds: list[ModalityPrediction], factors: dict[str, float] | None = None) -> dict:
+    fused = fuse(modalities_from(preds), factors)
     if fused.get("status") != "ok":
         return {"status": "insufficient_data", "version": STRAIN_VERSION, "score": None, "level": None,
                 "used_modalities": [], "excluded_modalities": fused.get("excluded_modalities", {}),
@@ -78,12 +78,19 @@ def _between(preds, start: datetime, end: datetime):
     return [p for p in preds if start <= as_utc(p.created_at) < end]
 
 
-def live(preds: list[ModalityPrediction], now: datetime | None = None) -> dict:
+def live(preds: list[ModalityPrediction], now: datetime | None = None, signals: dict | None = None) -> dict:
+    """signals: per-person signal factors from services/personal.py (optional)."""
+    from app.services import personal
+
     now = as_utc(now or utcnow())
-    current = compute(_between(preds, now - WINDOW, now + timedelta(seconds=1)))
-    previous = compute(_between(preds, now - 2 * WINDOW, now - WINDOW))
+    cur_preds = _between(preds, now - WINDOW, now + timedelta(seconds=1))
+    prev_preds = _between(preds, now - 2 * WINDOW, now - WINDOW)
+    cur_factors, dis = personal.factors_for(modalities_from(cur_preds), signals or {})
+    prev_factors, _ = personal.factors_for(modalities_from(prev_preds), signals or {})
+    current = compute(cur_preds, cur_factors)
+    previous = compute(prev_preds, prev_factors)
     trend = None
     if current["status"] == "ok" and previous["status"] == "ok":
         diff = current["score"] - previous["score"]
         trend = "rising" if diff >= TREND_POINTS else "falling" if diff <= -TREND_POINTS else "steady"
-    return {**current, "trend": trend, "window_seconds": int(WINDOW.total_seconds())}
+    return {**current, "trend": trend, "window_seconds": int(WINDOW.total_seconds()), "disagreement": dis}

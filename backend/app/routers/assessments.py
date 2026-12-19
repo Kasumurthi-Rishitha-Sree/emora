@@ -164,8 +164,13 @@ def text_utterance(sid: str, body: TextIn, background: BackgroundTasks, user: Us
 @router.get("/{sid}/strain")
 def live_strain(sid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Live emotional strain ESTIMATE from the last 90 s of face, voice and speech-text signals."""
+    from app.services import personal
+
     s = _get_session(db, user, sid)
-    return strain_svc.live(s.predictions)
+    past = personal.history(db, user.id, s.id)
+    out = strain_svc.live(s.predictions, signals=personal.signal_factors(past))
+    out["comparison"] = personal.compare(out.get("score"), personal.baseline(past))
+    return out
 
 
 @router.delete("/{sid}", status_code=204)
@@ -271,8 +276,12 @@ def complete(sid: str, background: BackgroundTasks, user: User = Depends(get_cur
     mods = strain_svc.modalities_from(preds)
     text_agg = mods["text"] if any(p.modality == "text" for p in preds) else \
         {"status": "not_provided", "message": "no live speech was rated for emotion"}
-    fused = fuse({"face": face_agg, "voice": voice_agg, "text": text_agg})
-    session_strain = strain_svc.compute(preds)
+    from app.services import personal
+
+    per = personal.personalise(db, user.id, {"face": face_agg, "voice": voice_agg, "text": text_agg}, s.id)
+    fused = fuse({"face": face_agg, "voice": voice_agg, "text": text_agg}, per["factors"])
+    session_strain = strain_svc.compute(preds, per["factors"])
+    per["comparison"] = personal.compare(session_strain.get("score"), per["baseline"])
     available = [m for m, agg in (("face", face_agg), ("voice", voice_agg), ("text", text_agg))
                  if agg.get("status") == "ok"]
     if transcripts:
@@ -284,6 +293,7 @@ def complete(sid: str, background: BackgroundTasks, user: User = Depends(get_cur
         "assessment_version": FUSION_VERSION,
         "modalities": {"face": face_agg, "voice": voice_agg, "text": text_agg, "speech": speech_agg},
         "strain": session_strain,
+        "personal": per,
         "available_modalities": available,
         "missing_modalities": missing,
         "fusion": fused,
