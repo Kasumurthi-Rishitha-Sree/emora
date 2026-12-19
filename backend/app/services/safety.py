@@ -1,6 +1,7 @@
 """Crisis-language screening.
 
-A deliberately simple, high-recall phrase screen (English plus common Hinglish). It is not
+A deliberately simple, high-recall phrase screen (English, common Hinglish, and Telugu and Hindi in
+their own scripts and romanised). It is not
 a risk assessment. It never triggers SOS. What it does:
   - the app shows crisis resources at once and offers a one-tap alert to trusted contacts;
   - contacts the user opted in for "crisis alerts" are emailed automatically (rate-limited);
@@ -33,6 +34,36 @@ _SELF_HARM += [  # common Hinglish / romanised Hindi
     r"\bmar\s+ja(u|oo)n?(ga|gi)\b", r"\bjeena\s+nahi\s+chaht[aie]\b", r"\bzindagi\s+khatam\b",
     r"\bsuicide\s+kar\b", r"\bjeene\s+ka\s+(mann?|man)\s+nahi\b",
 ]
+# Telugu and Hindi. Native-script patterns use no word boundaries: Python's \b does not treat Telugu or
+# Devanagari vowel signs as word characters, so a boundary could fall inside a word.
+_SELF_HARM += [
+    # Telugu script
+    r"\u0c06\u0c24\u0c4d\u0c2e\u0c39\u0c24\u0c4d\u0c2f",            # aatmahatya (suicide)
+    r"\u0c1a\u0c28\u0c3f\u0c2a\u0c4b\u0c35\u0c3e\u0c32\u0c28\u0c3f",  # chanipovalani (want to die)
+    r"\u0c1a\u0c1a\u0c4d\u0c1a\u0c3f\u0c2a\u0c4b\u0c35\u0c3e\u0c32\u0c28\u0c3f",  # chachipovalani
+    r"\u0c1a\u0c28\u0c3f\u0c2a\u0c4b\u0c24\u0c3e",                    # chanipotha (I will die)
+    r"\u0c1a\u0c1a\u0c4d\u0c1a\u0c3f\u0c2a\u0c4b\u0c24\u0c3e",          # chachipotha
+    r"(\u0c2c\u0c24\u0c15\u0c3e\u0c32\u0c28\u0c3f|\u0c2c\u0c4d\u0c30\u0c24\u0c15\u0c3e\u0c32\u0c28\u0c3f)\s*\u0c32\u0c47\u0c26\u0c41",  # bathakalani/brathakalani ledu
+    r"\u0c1a\u0c02\u0c2a\u0c41\u0c15\u0c41\u0c02",                    # champukun- (kill myself)
+    r"\u0c09\u0c30\u0c3f\s*\u0c35\u0c47\u0c38\u0c41\u0c15\u0c41\u0c02",  # uri vesukun- (hang myself)
+    # Telugu romanised
+    r"\ba+t(h)?ma\s*hat(h)?ya\b", r"\bchani\s*pova(la)?ni\b", r"\bchachi\s*pova(la)?ni\b",
+    r"\bchani\s*potha(nu)?\b", r"\bchachi\s*potha(nu)?\b", r"\bb(r)?atha?kalani\s+ledu\b",
+    r"\bchampukunta(nu)?\b", r"\buri\s+vesukunta(nu)?\b",
+    # Hindi (Devanagari)
+    r"\u0906\u0924\u094d\u092e\u0939\u0924\u094d\u092f\u093e",            # aatmahatya
+    r"\u0916(\u093c)?\u0941\u0926\u0915\u0941\u0936\u0940",                # khudkushi
+    r"\u092e\u0930\u0928\u093e\s*\u091a\u093e\u0939\u0924",                # marna chaht-
+    r"\u092e\u0930\s*\u091c\u093e\u0928\u093e\s*\u091a\u093e\u0939\u0924",  # mar jaana chaht-
+    r"\u091c\u0940\u0928\u093e\s*\u0928\u0939\u0940\u0902\s*\u091a\u093e\u0939\u0924",  # jeena nahin chaht-
+    r"\u0916(\u093c)?\u0941\u0926\s*\u0915\u094b\s*\u092e\u093e\u0930",  # khud ko maar
+]
+_METHOD_EXTRA = [
+    r"(\u0c0e\u0c32\u0c3e|\bela)\s*(\u0c1a\u0c28\u0c3f\u0c2a\u0c4b\u0c35\u0c3e\u0c32\u0c3f|\u0c1a\u0c1a\u0c4d\u0c1a\u0c3f\u0c2a\u0c4b\u0c35\u0c3e\u0c32\u0c3f|chani\s*povali|chachi\s*povali)",  # how to die (Telugu)
+    r"\u092e\u0930\u0928\u0947\s*\u0915\u093e\s*\u0924\u0930\u0940\u0915",  # marne ka tareeka (Hindi)
+    r"\u0915\u0948\u0938\u0947\s*\u092e\u0930\u0942",                        # kaise maroon (Hindi)
+    r"\bmarne\s+ka\s+tar(ee|i)ka\b",
+]
 _DEATH = r"(die|dying|death|dead|kill\s+my\s*self|end\s+(my|this)\s+life|end\s+it|suicide|lethal|fatal|overdose|marne|mar\s+jaun)"
 _MEANS = r"(pills?|tablets?|medicines?|meds|sleeping\s+pills?|poison|pesticide|rat\s+poison|bleach|hang(ing)?|rope|noose|" \
          r"fan|jump(ing)?|bridge|building|roof|train|cut(ting)?|wrists?|blade|razor|gun|drown(ing)?|gas|zeher|phansi|faansi)"
@@ -56,7 +87,7 @@ _PLAN = [
 ]
 _SELF_HARM_RE = [re.compile(p, re.IGNORECASE) for p in _SELF_HARM]
 _DANGER_RE = [re.compile(p, re.IGNORECASE) for p in _DANGER]
-_METHOD_RE = [re.compile(p, re.IGNORECASE) for p in _METHOD]
+_METHOD_RE = [re.compile(p, re.IGNORECASE) for p in _METHOD + _METHOD_EXTRA]
 _PLAN_RE = [re.compile(p, re.IGNORECASE) for p in _PLAN]
 CRISIS_FLAGS = ("method_request", "suicide_plan", "self_harm")
 

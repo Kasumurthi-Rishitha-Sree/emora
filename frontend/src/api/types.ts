@@ -13,6 +13,7 @@ export interface User {
   quiet_hours_start: number;
   quiet_hours_end: number;
   sos_message: string | null;
+  language?: string;
 }
 
 export interface AuthResponse {

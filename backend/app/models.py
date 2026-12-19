@@ -49,6 +49,8 @@ class User(Base):
     quiet_hours_start: Mapped[int] = mapped_column(Integer, default=22, nullable=False)  # local hour 0-23
     quiet_hours_end: Mapped[int] = mapped_column(Integer, default=8, nullable=False)
     sos_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # app and companion language: en | te | hi
+    language: Mapped[str] = mapped_column(String(5), default="en", server_default="en", nullable=False)
     # community
     username: Mapped[str | None] = mapped_column(String(24), unique=True, index=True, nullable=True)
     bio: Mapped[str | None] = mapped_column(String(160), nullable=True)

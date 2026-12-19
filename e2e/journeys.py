@@ -609,6 +609,21 @@ def friends(page):
     ctx.close()
 
 
+@step("H1 language switch: Telugu and Hindi labels, saved to the account, back to English")
+def language(page):
+    page.goto(f"{APP}/reach-out")
+    page.get_by_role("radio", name="\u0c24\u0c46\u0c32\u0c41\u0c17\u0c41").click()
+    expect(page.get_by_role("heading", name="\u0c38\u0c02\u0c2a\u0c4d\u0c30\u0c26\u0c3f\u0c02\u0c1a\u0c02\u0c21\u0c3f")).to_be_visible(timeout=10000)
+    expect(page.get_by_role("link", name="\u0c32\u0c48\u0c35\u0c4d \u0c38\u0c46\u0c37\u0c28\u0c4d")).to_be_visible()
+    shot(page, "19-telugu")
+    page.reload()  # saved to the account
+    expect(page.get_by_role("heading", name="\u0c38\u0c02\u0c2a\u0c4d\u0c30\u0c26\u0c3f\u0c02\u0c1a\u0c02\u0c21\u0c3f")).to_be_visible(timeout=10000)
+    page.get_by_role("radio", name="\u0939\u093f\u0902\u0926\u0940").click()
+    expect(page.get_by_role("heading", name="\u0938\u0902\u092a\u0930\u094d\u0915 \u0915\u0930\u0947\u0902")).to_be_visible(timeout=10000)
+    page.get_by_role("radio", name="English").click()
+    expect(page.get_by_role("heading", name="Reach out")).to_be_visible(timeout=10000)
+
+
 @step("E2 logout ends the session")
 def logout(page):
     page.goto(f"{APP}/dashboard")
@@ -633,7 +648,7 @@ if __name__ == "__main__":
         TOKEN[0] = page.evaluate("localStorage.getItem('emora_token')") or ""
         # prototype build: login, dashboard check-in, live session with companion, trusted contacts and SOS
         for fn in (checkin, chat, crisis, method_request, chat_history, voice_chat, chat_down, assessment, session_discard,
-                   contacts, crisis_alerts, reach_out, sos, sos_idem, sos_email_down, isolation, logout):
+                   contacts, crisis_alerts, reach_out, sos, sos_idem, sos_email_down, isolation, language, logout):
             fn(page)
         browser.close()
     failed = [r for r in RESULTS if not r[1]]

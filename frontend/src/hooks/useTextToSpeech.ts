@@ -1,6 +1,6 @@
 import { useRef, useCallback } from 'react';
 
-export const useTextToSpeech = () => {
+export const useTextToSpeech = (lang = 'en-IN') => {
   const synthRef = useRef<SpeechSynthesis | null>(null);
   const isSpeakingRef = useRef(false);
 
@@ -18,7 +18,7 @@ export const useTextToSpeech = () => {
       utterance.rate = 1.0;
       utterance.pitch = 1.0;
       utterance.volume = 0.9;
-      utterance.lang = 'en-US';
+      utterance.lang = lang;
 
       utterance.onstart = () => {
         isSpeakingRef.current = true;
@@ -45,7 +45,7 @@ export const useTextToSpeech = () => {
     } else {
       console.warn('Speech synthesis not supported in this browser');
     }
-  }, []);
+  }, [lang]);
 
   const stop = useCallback(() => {
     if (synthRef.current) {

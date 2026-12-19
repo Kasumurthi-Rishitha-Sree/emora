@@ -1,3 +1,4 @@
+import { useLang } from '../context/LanguageContext';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -28,6 +29,7 @@ const ATTEMPT_LABEL: Record<NotificationAttempt['status'], { tone: 'ok' | 'warn'
 };
 
 export const Sos = () => {
+  const { t } = useLang();
   const { requestLocation } = useUserLocation();
   const [readiness, setReadiness] = useState<Awaited<ReturnType<typeof sosApi.readiness>> | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
@@ -141,7 +143,7 @@ export const Sos = () => {
   const followups = event?.notifications.filter((n) => n.kind !== 'alert') || [];
 
   return (
-    <PageShell title="SOS" subtitle="Alert your confirmed trusted contacts by email. EMORA is not an emergency service." maxWidth="max-w-4xl">
+    <PageShell title="SOS" subtitle={t('sos.subtitle')} maxWidth="max-w-4xl">
       <div className="rounded-2xl border border-red-500/50 bg-red-500/10 p-4 mb-6">
         <div className="flex items-center gap-2 text-red-300 font-semibold mb-3">
           <PhoneCall size={18} /> If you are in immediate danger, call now

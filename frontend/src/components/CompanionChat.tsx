@@ -10,6 +10,7 @@ import { useAudioRecorder } from '../hooks/useAudioRecorder';
 import { useTextToSpeech } from '../hooks/useTextToSpeech';
 import { useVoiceConversation, type VoiceState } from '../hooks/useVoiceConversation';
 import { useTheme } from '../context/ThemeContext';
+import { useLang } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { NeonButton } from './NeonButton';
 import { ErrorDisplay } from './ErrorDisplay';
@@ -73,6 +74,7 @@ interface Props {
 export const CompanionChat = ({ onSafety, speechToTextAvailable, onUserMessage, onCrisisAlert, onVoiceState, controlRef }: Props) => {
   const { colors } = useTheme();
   const { user } = useAuth();
+  const { t, lang, speech } = useLang();
   const [messages, setMessages] = useState<Message[]>([{ key: k(), role: 'assistant', text: GREETING }]);
   const [conversationId, setConversationId] = useState<string | null>(() => sessionStorage.getItem(CONV_KEY));
   const [inputText, setInputText] = useState('');
@@ -88,7 +90,7 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable, onUserMessage, 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const convRef = useRef<string | null>(conversationId);
   const abortRef = useRef<AbortController | null>(null);
-  const tts = useTextToSpeech();
+  const tts = useTextToSpeech(speech);
   const recorder = useAudioRecorder();
   const lastBlobRef = useRef<Blob | null>(null);
 
@@ -138,7 +140,7 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable, onUserMessage, 
       let full = '';
       try {
         const done = await streamChat(
-          { message: msg, conversation_id: convRef.current, mode, use_context: useContext, voice: !!opts.voice },
+          { message: msg, conversation_id: convRef.current, mode, use_context: useContext, voice: !!opts.voice, language: lang },
           {
             onStart: (s) => {
               setConv(s.conversation_id);
@@ -184,7 +186,7 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable, onUserMessage, 
     [mode, useContext, readAloud, tts, onSafety, onUserMessage, onCrisisAlert],
   );
 
-  const voice = useVoiceConversation({ onUtterance: (t) => void send(t, { voice: true }) });
+  const voice = useVoiceConversation({ lang: speech, onUtterance: (text) => void send(text, { voice: true }) });
   voiceRef.current = voice;
   const voiceOn = voice.state !== 'off';
   const voiceStateRef = useRef<VoiceState>('off');
@@ -260,7 +262,7 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable, onUserMessage, 
     <div className="relative">
       <div className="flex items-center justify-between mb-3">
         <h2 className="text-2xl font-bold" style={{ color: accent }}>
-          Talk to EMORA
+          {t('session.talk')}
         </h2>
         <div className="flex gap-1">
           <button onClick={openHistory} title="Chat history" aria-label="Chat history" className="p-2 rounded-lg border border-slate-700 text-gray-400 hover:text-white">
@@ -377,7 +379,7 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable, onUserMessage, 
               value={inputText}
               maxLength={4000}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder={transcribing ? 'Transcribing…' : 'Type your message...'}
+              placeholder={transcribing ? 'Transcribing…' : t('chat.placeholder')}
               aria-label="Message"
               className="flex-1 bg-slate-800/50 border border-slate-700 rounded-lg px-4 py-2 text-sm focus:outline-none focus:border-cyan-400"
               disabled={busy || recorder.isRecording}

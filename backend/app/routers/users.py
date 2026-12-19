@@ -1,3 +1,5 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select
@@ -43,6 +45,7 @@ class PreferencesIn(BaseModel):
     quiet_hours_start: int | None = Field(None, ge=0, le=23)
     quiet_hours_end: int | None = Field(None, ge=0, le=23)
     sos_message: str | None = Field(None, max_length=500)
+    language: Literal["en", "te", "hi"] | None = None
 
     @field_validator("timezone")
     @classmethod

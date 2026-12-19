@@ -34,7 +34,7 @@
   body {
     background: rgb(var(--page));
     color: rgb(var(--c-n-100));
-    font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
+    font-family: 'Plus Jakarta Sans', Inter, 'Noto Sans Telugu', 'Kohinoor Telugu', 'Telugu Sangam MN', 'Noto Sans Devanagari', 'Kohinoor Devanagari', system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
   /* soft colour clouds behind the frosted glass */

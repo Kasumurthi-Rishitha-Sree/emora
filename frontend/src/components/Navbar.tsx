@@ -5,17 +5,18 @@ import {
 } from 'lucide-react';
 import { useTheme, type ThemeMode } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { LanguageSwitch, useLang } from '../context/LanguageContext';
 
 type Item = { path: string; label: string; icon: LucideIcon };
 
 const GROUPS: { title: string; items: Item[] }[] = [
   {
-    title: 'Me',
+    title: 'nav.groupMe',
     items: [
-      { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { path: '/session', label: 'Live session', icon: Brain },
-      { path: '/reach-out', label: 'Reach out', icon: HeartHandshake },
-      { path: '/contacts', label: 'Trusted contacts', icon: UserCheck },
+      { path: '/dashboard', label: 'nav.dashboard', icon: LayoutDashboard },
+      { path: '/session', label: 'nav.session', icon: Brain },
+      { path: '/reach-out', label: 'nav.reachOut', icon: HeartHandshake },
+      { path: '/contacts', label: 'nav.contacts', icon: UserCheck },
     ],
   },
 ];
@@ -60,6 +61,7 @@ export const ThemeSwitch = () => {
 export const Navbar = () => {
   const location = useLocation();
   const { isAuthenticated, user, logout } = useAuth();
+  const { t } = useLang();
   const [open, setOpen] = useState(false);
 
   useEffect(() => setOpen(false), [location.pathname]);
@@ -68,7 +70,7 @@ export const Navbar = () => {
       <header className="sticky top-0 z-[100] glass-strong border-x-0 border-t-0">
         <div className="mx-auto max-w-7xl px-4 h-16 flex items-center justify-between">
           <Logo />
-          <div className="w-48"><ThemeSwitch /></div>
+          <div className="flex gap-2"><div className="w-48"><LanguageSwitch /></div><div className="w-48"><ThemeSwitch /></div></div>
         </div>
       </header>
     );
@@ -89,16 +91,17 @@ export const Navbar = () => {
       </div>
       {GROUPS.map((g) => (
         <div key={g.title} className="mb-3">
-          <div className="px-3 mb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500">{g.title}</div>
+          <div className="px-3 mb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500">{t(g.title)}</div>
           {g.items.map(({ path, label, icon: Icon }) => (
-            <NavLink key={path} to={path} title={label} className={linkCls}>
+            <NavLink key={path} to={path} title={t(label)} className={linkCls}>
               <Icon size={18} />
-              <span>{label}</span>
+              <span>{t(label)}</span>
             </NavLink>
           ))}
         </div>
       ))}
       <div className="flex-1" />
+      <div className="mt-2"><LanguageSwitch /></div>
       <div className="my-2"><ThemeSwitch /></div>
       <div className="flex items-center gap-3 px-2 py-2">
         <span className="h-8 w-8 rounded-full bg-cyan-500 text-onaccent text-sm font-semibold flex items-center justify-center">
