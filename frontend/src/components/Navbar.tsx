@@ -8,6 +8,7 @@ import { socialApi } from '../api/community';
 import { useTheme, type ThemeMode } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { LanguageSwitch, useLang } from '../context/LanguageContext';
+import { prefetchRoute } from '../routes';
 
 type Item = { path: string; label: string; icon: LucideIcon };
 
@@ -148,7 +149,7 @@ export const Navbar = () => {
         <div key={g.title} className="mb-3">
           <div className="px-3 mb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500">{t(g.title)}</div>
           {g.items.map(({ path, label, icon: Icon }) => (
-            <NavLink key={path} to={path} title={t(label)} className={linkCls}>
+            <NavLink key={path} to={path} title={t(label)} className={linkCls} onMouseEnter={() => prefetchRoute(path)} onFocus={() => prefetchRoute(path)}>
               <Icon size={18} />
               <span>{t(label)}</span>
               {path === '/community' && <Badge n={requests} label={`${requests} follow requests`} tone="pink" />}

@@ -4,6 +4,7 @@ import { habitsApi, type HabitKind, type HabitSeries, type HabitToday } from '..
 import { errorMessage } from '../api/client';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { LoadingSpinner } from '../components/LoadingSpinner';
+import { PageSkeleton } from '../components/Skeleton';
 import { GlassCard, Notice, PageShell, SmallButton, inputCls } from '../components/ui';
 import { HABIT_META, HabitCharts, LevelRing, XpBar } from '../components/community';
 
@@ -75,7 +76,7 @@ export const Habits = () => {
   };
 
   if (error) return <PageShell title="Habits"><ErrorDisplay message={error} onRetry={load} /></PageShell>;
-  if (!today) return <PageShell title="Habits"><LoadingSpinner /></PageShell>;
+  if (!today) return <PageShell title="Habits"><PageSkeleton /></PageShell>;
 
   return (
     <PageShell title="Habits" subtitle="Log water, sleep, exercise, caffeine and steps. The closer you get to a healthy goal, the more XP you earn.">

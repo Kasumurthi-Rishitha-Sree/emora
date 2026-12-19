@@ -4,7 +4,7 @@ import { Heart, Lock, MessageCircle } from 'lucide-react';
 import { socialApi, type Profile } from '../api/community';
 import { errorMessage } from '../api/client';
 import { ErrorDisplay } from '../components/ErrorDisplay';
-import { LoadingSpinner } from '../components/LoadingSpinner';
+import { PageSkeleton } from '../components/Skeleton';
 import { GlassCard, PageShell, Pill, SmallButton } from '../components/ui';
 import { Avatar, BadgeGrid, HabitCharts, LevelRing, MoodStrip, StreakChip, XpBar } from '../components/community';
 
@@ -31,7 +31,7 @@ export const UserProfile = () => {
   };
 
   if (error) return <PageShell title="Profile"><ErrorDisplay message={error} onRetry={load} /></PageShell>;
-  if (!p) return <PageShell title="Profile"><LoadingSpinner /></PageShell>;
+  if (!p) return <PageShell title="Profile"><PageSkeleton /></PageShell>;
   const r = p.relationship;
 
   return (

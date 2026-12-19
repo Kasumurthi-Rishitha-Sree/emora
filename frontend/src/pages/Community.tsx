@@ -5,6 +5,7 @@ import { socialApi, type LeaderRow, type MyCommunity, type UserCard } from '../a
 import { errorMessage } from '../api/client';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { LoadingSpinner } from '../components/LoadingSpinner';
+import { PageSkeleton } from '../components/Skeleton';
 import { GlassCard, Notice, PageShell, Pill, SmallButton, inputCls } from '../components/ui';
 import { Avatar, BadgeGrid, HeartButton, LevelRing, StreakChip, XpBar } from '../components/community';
 
@@ -98,7 +99,7 @@ export const Community = () => {
   };
 
   if (error) return <PageShell title="Community"><ErrorDisplay message={error} onRetry={loadPeople} /></PageShell>;
-  if (!me) return <PageShell title="Community"><LoadingSpinner /></PageShell>;
+  if (!me) return <PageShell title="Community"><PageSkeleton /></PageShell>;
   const p = me.progress;
   const quote = QUOTES[Math.floor(Date.now() / 86400000) % QUOTES.length];
 

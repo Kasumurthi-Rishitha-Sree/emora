@@ -7,6 +7,7 @@ import { LanguageProvider } from './context/LanguageContext';
 import { Navbar } from './components/Navbar';
 import { NudgePopup } from './components/NudgePopup';
 import { LoadingSpinner } from './components/LoadingSpinner';
+import { PageSkeleton } from './components/Skeleton';
 import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
 
@@ -47,7 +48,7 @@ function AppRoutes() {
         <Navbar />
         <div className={isAuthenticated ? 'lg:pl-64' : ''}>
         {isAuthenticated && <NudgePopup />}
-        <Suspense fallback={<div className="py-24"><LoadingSpinner /></div>}>
+        <Suspense fallback={<div className="max-w-7xl mx-auto px-4 py-10"><PageSkeleton /></div>}>
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />

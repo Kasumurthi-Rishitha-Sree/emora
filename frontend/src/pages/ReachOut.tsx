@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Check, Copy, Footprints, HeartHandshake, MessageCircle, PenLine, Sparkles } from 'lucide-react';
 import { reachOutApi, type ReachOutSummary } from '../api';
 import { errorMessage } from '../api/client';
 import type { Safety } from '../api/types';
 import { ErrorDisplay } from '../components/ErrorDisplay';
-import { LoadingSpinner } from '../components/LoadingSpinner';
+import { PageSkeleton } from '../components/Skeleton';
 import { GlassCard, Notice, PageShell } from '../components/ui';
 import { useLang } from '../context/LanguageContext';
+import { useCached } from '../hooks/useCached';
 
 type Tone = 'gentle' | 'direct' | 'light';
 const TONES: Tone[] = ['gentle', 'direct', 'light'];
@@ -18,8 +19,10 @@ const inputCls = 'w-full rounded-xl border border-slate-700 bg-slate-900/40 px-3
 /** Small, self-reported steps towards real people. EMORA never sends a message itself. */
 export const ReachOut = () => {
   const { t, lang } = useLang();
-  const [sum, setSum] = useState<ReachOutSummary | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const cached = useCached<ReachOutSummary>('reach-out', reachOutApi.summary);
+  const sum = cached.data;
+  const setSum = cached.setData;
+  const error = cached.error;
   const [person, setPerson] = useState('');
   const [situation, setSituation] = useState('');
   const [tone, setTone] = useState<Tone>('gentle');
@@ -32,11 +35,8 @@ export const ReachOut = () => {
   const [copied, setCopied] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const load = useCallback(() => {
-    setError(null);
-    reachOutApi.summary().then(setSum).catch((e) => setError(errorMessage(e)));
-  }, []);
-  useEffect(load, [load]);
+  const reloadSummary = cached.reload;
+  const load = useCallback(() => void reloadSummary(), [reloadSummary]);
 
   const flash = (msg: string) => {
     setToast(msg);
@@ -80,7 +80,7 @@ export const ReachOut = () => {
   };
 
   if (error) return <PageShell title={t('reach.title')}><ErrorDisplay message={error} onRetry={load} /></PageShell>;
-  if (!sum) return <PageShell title={t('reach.title')}><LoadingSpinner /></PageShell>;
+  if (!sum) return <PageShell title={t('reach.title')}><PageSkeleton /></PageShell>;
 
   return (
     <PageShell title={t('reach.title')} subtitle={t('reach.subtitle')}>

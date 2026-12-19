@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { BarChart3, Download, Leaf, Sparkles } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { insightsApi } from '../api';
+import { useCached } from '../hooks/useCached';
 import { errorMessage } from '../api/client';
 import type { EmotionCount, Insights as InsightsData } from '../api/types';
 import { ErrorDisplay } from '../components/ErrorDisplay';
-import { LoadingSpinner } from '../components/LoadingSpinner';
+import { PageSkeleton } from '../components/Skeleton';
 import { GlassCard, Notice, PageShell, Pill, SmallButton, SourceBadge } from '../components/ui';
 import { VALENCE_COLORS, emotionColor } from '../utils/theme';
 
@@ -42,20 +43,18 @@ const FrequencyChart = ({ data }: { data: EmotionCount[] }) => (
 
 export const Insights = () => {
   const [days, setDays] = useState(30);
-  const [data, setData] = useState<InsightsData | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const cached = useCached<InsightsData>(`insights:${days}`, () => insightsApi.get(days));
+  const data = cached.data;
+  const error = cached.error;
   const [summary, setSummary] = useState<{ text: string; model: string } | null>(null);
   const [summaryState, setSummaryState] = useState<{ loading: boolean; error: string | null }>({ loading: false, error: null });
   const [pdfState, setPdfState] = useState<{ loading: boolean; error: string | null }>({ loading: false, error: null });
 
+  const reloadInsights = cached.reload;
   const load = useCallback(() => {
-    setError(null);
-    setData(null);
-    setSummary(null);
-    insightsApi.get(days).then(setData).catch((e) => setError(errorMessage(e)));
-  }, [days]);
-
-  useEffect(load, [load]);
+    void reloadInsights();
+  }, [reloadInsights]);
+  useEffect(() => setSummary(null), [days]);
 
   const getSummary = async () => {
     setSummaryState({ loading: true, error: null });
@@ -105,7 +104,7 @@ export const Insights = () => {
     >
       {pdfState.error && <ErrorDisplay message={pdfState.error} onRetry={downloadPdf} />}
       {error && <ErrorDisplay message={error} onRetry={load} />}
-      {!data && !error && <LoadingSpinner />}
+      {!data && !error && <PageSkeleton />}
       {data && (
         <div className="grid lg:grid-cols-2 gap-6">
           <GlassCard title="Overview" icon={<BarChart3 size={20} />} right={<SourceBadge kind="computed" />} className="lg:col-span-2">

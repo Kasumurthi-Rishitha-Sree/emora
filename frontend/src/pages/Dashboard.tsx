@@ -11,22 +11,23 @@ import { LevelRing, XpBar } from '../components/community';
 import { socialApi, type MyCommunity } from '../api/community';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { LoadingSpinner } from '../components/LoadingSpinner';
+import { PageSkeleton } from '../components/Skeleton';
 import { EmotionChip, GlassCard, Notice, PageShell, Pill, SourceBadge, Unavailable } from '../components/ui';
 import { VALENCE_COLORS, fmtDate } from '../utils/theme';
 import { useLang } from '../context/LanguageContext';
+import { useCached } from '../hooks/useCached';
 
 export const Dashboard = () => {
   const { t } = useLang();
-  const [data, setData] = useState<DashboardData | null>(null);
+  const dash = useCached<DashboardData>('dashboard', dashboardApi.get);
+  const data = dash.data;
   const [recs, setRecs] = useState<Activity[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const error = dash.error;
   const [recError, setRecError] = useState<string | null>(null);
   const [community, setCommunity] = useState<MyCommunity | null>(null);
   const [reach, setReach] = useState<ReachOutSummary | null>(null);
 
   const load = useCallback(() => {
-    setError(null);
-    dashboardApi.get().then(setData).catch((e) => setError(errorMessage(e)));
     socialApi.me().then(setCommunity).catch(() => undefined);
     reachOutApi.summary().then(setReach).catch(() => undefined);
     wellnessApi
@@ -38,7 +39,7 @@ export const Dashboard = () => {
   useEffect(load, [load]);
 
   if (error) return <PageShell title="Dashboard"><ErrorDisplay message={error} onRetry={load} /></PageShell>;
-  if (!data) return <PageShell title="Dashboard"><LoadingSpinner /></PageShell>;
+  if (!data) return <PageShell title="Dashboard"><PageSkeleton /></PageShell>;
 
   const hour = new Date().getHours();
   const greet = t(hour < 12 ? 'greet.morning' : hour < 17 ? 'greet.afternoon' : 'greet.evening');
@@ -54,7 +55,7 @@ export const Dashboard = () => {
               {data.checkin.latest.intensity && <span>({data.checkin.latest.intensity}/5)</span>}
             </div>
           )}
-          <CheckInWidget onSaved={load} />
+          <CheckInWidget onSaved={() => { void dash.reload(); load(); }} />
         </GlassCard>
 
         <div className="space-y-6">
