@@ -13,6 +13,10 @@ export interface StreamDone {
   assistant_message: ChatMessage;
   suggested_actions: string[];
   model: string;
+  /** Every AI model was busy: this is a labelled standard reply, not AI output. */
+  fallback?: boolean;
+  /** The AI reply was cut off; the part that arrived is kept. */
+  cut_off?: boolean;
 }
 
 export interface StreamHandlers {

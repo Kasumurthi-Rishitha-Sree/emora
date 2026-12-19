@@ -17,6 +17,7 @@ from app.models import ChatMessage, Conversation, User, utcnow
 from app.services.companion import build_context_block, build_system, history_contents, suggested_actions
 from app.services.gemini import GeminiError, GeminiService, gemini_http_error, get_chat_gemini_service
 from app.services import wellbeing
+from app.services.fallback_reply import CUT_OFF_NOTE, FALLBACK_CODES, FALLBACK_MODEL, offline_reply
 from app.services.safety import METHOD_REQUEST_REPLY, safety_payload, screen
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -32,7 +33,7 @@ class ChatIn(BaseModel):
 
 def _msg_out(m: ChatMessage) -> dict:
     return {"id": m.id, "role": m.role, "content": m.content, "status": m.status,
-            "safety_flag": m.safety_flag, "created_at": iso(m.created_at)}
+            "safety_flag": m.safety_flag, "model": m.model, "created_at": iso(m.created_at)}
 
 
 def _get_conv(db: Session, user: User, conv_id: str) -> Conversation:
@@ -107,9 +108,12 @@ def send_message(body: ChatIn, background: BackgroundTasks, user: User = Depends
         reply, used_model = gemini.generate_text(system=p["system"], contents=p["contents"], temperature=0.85,
                                                  return_model=True, thinking=get_settings().gemini_chat_thinking)
     except GeminiError as exc:
-        err = gemini_http_error(exc)
-        err.details = {"conversation_id": p["conv"].id, "user_message": _msg_out(p["user_msg"]), "safety": p["safety"]}
-        raise err
+        if not (get_settings().chat_offline_fallback and exc.code in FALLBACK_CODES):
+            err = gemini_http_error(exc)
+            err.details = {"conversation_id": p["conv"].id, "user_message": _msg_out(p["user_msg"]),
+                           "safety": p["safety"]}
+            raise err
+        reply, used_model = offline_reply(p["text"], p["flag"]), FALLBACK_MODEL
     bot = ChatMessage(conversation_id=p["conv"].id, user_id=user.id, role="assistant", content=reply, model=used_model)
     db.add(bot)
     db.commit()
@@ -121,7 +125,7 @@ def send_message(body: ChatIn, background: BackgroundTasks, user: User = Depends
         "crisis_alert": crisis_alert,
         "context_used": bool(p["context"]),
         "suggested_actions": suggested_actions(p["text"], p["flag"]),
-        "source": "ai_generated",
+        "source": "fallback" if used_model == FALLBACK_MODEL else "ai_generated",
     }
 
 
@@ -163,6 +167,7 @@ def stream_message(body: ChatIn, background: BackgroundTasks, user: User = Depen
         yield json.dumps(head) + "\n"
         parts: list[str] = []
         used_model = gemini.model
+        cut_off = False
         try:
             for kind, value in gemini.stream_text(system=p["system"], contents=p["contents"], temperature=0.85,
                                                   thinking=thinking):
@@ -172,10 +177,20 @@ def stream_message(body: ChatIn, background: BackgroundTasks, user: User = Depen
                     parts.append(value)
                     yield json.dumps({"type": "delta", "text": value}) + "\n"
         except GeminiError as exc:
-            err = gemini_http_error(exc)
-            yield json.dumps({"type": "error", "status": err.status_code, "code": err.code, "message": err.message,
-                              "partial": bool(parts)}) + "\n"
-            return
+            if not (st.chat_offline_fallback and exc.code in FALLBACK_CODES):
+                err = gemini_http_error(exc)
+                yield json.dumps({"type": "error", "status": err.status_code, "code": err.code,
+                                  "message": err.message, "partial": bool(parts)}) + "\n"
+                return
+            if parts:  # cut off mid-reply: keep what arrived and say so
+                parts.append(CUT_OFF_NOTE)
+                yield json.dumps({"type": "delta", "text": CUT_OFF_NOTE}) + "\n"
+                cut_off = True
+            else:  # nothing arrived from any model: a labelled standard reply
+                text = offline_reply(p["text"], p["flag"])
+                parts.append(text)
+                used_model = FALLBACK_MODEL
+                yield json.dumps({"type": "delta", "text": text}) + "\n"
         reply = "".join(parts).strip()
         sdb = SessionLocal()  # the request's session may already be closed while streaming
         try:
@@ -184,7 +199,8 @@ def stream_message(body: ChatIn, background: BackgroundTasks, user: User = Depen
             sdb.add(bot)
             sdb.commit()
             done = {"type": "done", "assistant_message": _msg_out(bot),
-                    "suggested_actions": suggested_actions(p["text"], p["flag"]), "model": used_model}
+                    "suggested_actions": suggested_actions(p["text"], p["flag"]), "model": used_model,
+                    "fallback": used_model == FALLBACK_MODEL, "cut_off": cut_off}
         finally:
             sdb.close()
         yield json.dumps(done) + "\n"

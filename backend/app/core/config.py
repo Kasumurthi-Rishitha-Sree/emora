@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     gemini_voice_thinking: str = Field("minimal", alias="GEMINI_VOICE_THINKING")
     # Optional: route Gemini calls through a proxy / local test double. Leave empty in production.
     gemini_base_url: str | None = Field(None, alias="GEMINI_BASE_URL")
+    # When every model is busy, answer with a short labelled standard reply instead of an error.
+    chat_offline_fallback: bool = Field(True, alias="CHAT_OFFLINE_FALLBACK")
 
     # --- Email ---
     # one of: brevo | resend | smtp | console | none

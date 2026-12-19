@@ -19,7 +19,9 @@ def test_chat_roundtrip_and_history(client, auth, gemini_client):
     assert [m["role"] for m in conv["messages"]] == ["user", "assistant", "user", "assistant"]
 
 
-def test_chat_failure_preserves_user_message(client, auth, gemini_client):
+def test_chat_failure_preserves_user_message(client, auth, gemini_client, monkeypatch):
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "chat_offline_fallback", False)
     gemini_client.responses = [GeminiError("rate_limited", "x"), GeminiError("rate_limited", "x")]
     r = client.post("/api/chat", headers=auth, json={"message": "hello?"})
     assert r.status_code == 429
@@ -74,11 +76,14 @@ class StreamingFake:
         raise AssertionError("streaming endpoint must not use generate()")
 
     def stream(self, *, system, contents, temperature, model=None, thinking=None):
-        self.calls.append({"model": model, "system": system, "thinking": thinking})
+        self.calls.append({"model": model, "system": system, "thinking": thinking, "contents": contents})
         item = self.plan[model]
         if isinstance(item, Exception):
             raise item
-        yield from item
+        for piece in item:
+            if isinstance(piece, Exception):
+                raise piece
+            yield piece
 
 
 def _events(r):
@@ -111,8 +116,10 @@ def test_stream_falls_back_before_first_word(client, auth):
     assert [c["model"] for c in fake.calls] == ["main", "main", "backup"]
 
 
-def test_stream_failure_keeps_user_message_and_reports_error(client, auth):
+def test_stream_failure_keeps_user_message_and_reports_error(client, auth, monkeypatch):
+    from app.core.config import get_settings
     from app.services.gemini import GeminiError
+    monkeypatch.setattr(get_settings(), "chat_offline_fallback", False)
     fake = StreamingFake({"main": GeminiError("rate_limited", "x"), "backup": GeminiError("rate_limited", "x")})
     _use(fake)
     ev = _events(client.post("/api/chat/stream", headers=auth, json={"message": "anyone there?"}))
@@ -143,3 +150,35 @@ def test_quota_message_is_recognised():
 
     assert _map_exception(E("429 RESOURCE_EXHAUSTED. You exceeded your current quota")).code == "quota_exceeded"
     assert _map_exception(E("429 too many requests")).code == "rate_limited"
+
+
+def test_busy_ai_gets_labelled_standard_reply(client, auth, gemini_client):
+    gemini_client.responses = [GeminiError("rate_limited", "x"), GeminiError("rate_limited", "x")]
+    r = client.post("/api/chat", headers=auth, json={"message": "exam stress is too much"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["source"] == "fallback" and body["assistant_message"]["model"] == "offline-fallback"
+    assert "breathe" in body["assistant_message"]["content"]
+
+
+def test_stream_all_models_busy_sends_standard_reply(client, auth):
+    from app.services.gemini import GeminiError
+    fake = StreamingFake({"main": GeminiError("rate_limited", "x"), "backup": GeminiError("rate_limited", "x")})
+    _use(fake)
+    ev = _events(client.post("/api/chat/stream", headers=auth, json={"message": "anyone there?"}))
+    assert ev[-1]["type"] == "done" and ev[-1]["fallback"] is True and ev[-1]["model"] == "offline-fallback"
+    # the standard reply is not fed back to the AI as its own words
+    fake2 = StreamingFake({"main": ["Hi."]})
+    _use(fake2)
+    _events(client.post("/api/chat/stream", headers=auth,
+                        json={"message": "hello again", "conversation_id": ev[0]["conversation_id"]}))
+    assert all("trouble reaching" not in c["text"] for c in fake2.calls[0]["contents"])
+
+
+def test_stream_cut_off_keeps_partial_reply(client, auth):
+    from app.services.gemini import GeminiError
+    fake = StreamingFake({"main": ["Hey, ", "that sounds", GeminiError("upstream_error", "cut")]})
+    _use(fake)
+    ev = _events(client.post("/api/chat/stream", headers=auth, json={"message": "rough day"}))
+    assert ev[-1]["type"] == "done" and ev[-1]["cut_off"] is True
+    assert ev[-1]["assistant_message"]["content"].startswith("Hey, that sounds")

@@ -84,7 +84,8 @@ def build_system(user: User, mode: str, context: str | None, safety_flag: str | 
 
 
 def history_contents(messages: list[ChatMessage], limit: int = 12) -> list[dict]:
-    ok = [m for m in messages if m.status == "ok"][-limit:]
+    # Standard offline replies were not written by the AI, so they are not shown to it as its own words.
+    ok = [m for m in messages if m.status == "ok" and m.model != "offline-fallback"][-limit:]
     contents = [{"role": m.role, "text": m.content} for m in ok]
     # Gemini expects the conversation to start with a user turn.
     while contents and contents[0]["role"] != "user":

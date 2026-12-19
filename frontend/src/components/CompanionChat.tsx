@@ -22,6 +22,8 @@ interface Message {
   text: string;
   failed?: boolean;
   streaming?: boolean;
+  /** A standard reply sent while the AI was busy (not written by the AI). */
+  quick?: boolean;
 }
 
 const CONV_KEY = 'emora_conversation_id';
@@ -102,7 +104,7 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable, onUserMessage, 
 
   const loadConversation = useCallback(async (id: string) => {
     const c = await chatApi.conversation(id);
-    setMessages(c.messages.length ? c.messages.map((m) => ({ key: m.id, role: m.role, text: m.content })) : [{ key: k(), role: 'assistant', text: GREETING }]);
+    setMessages(c.messages.length ? c.messages.map((m) => ({ key: m.id, role: m.role, text: m.content, quick: m.model === 'offline-fallback' })) : [{ key: k(), role: 'assistant', text: GREETING }]);
     setConv(c.id);
     setActions([]);
     onSafety(null);
@@ -154,7 +156,7 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable, onUserMessage, 
           },
           ctrl.signal,
         );
-        setMessages((p) => p.map((m) => (m.key === botKey ? { ...m, text: done.assistant_message.content, streaming: false } : m)));
+        setMessages((p) => p.map((m) => (m.key === botKey ? { ...m, text: done.assistant_message.content, streaming: false, quick: !!done.fallback } : m)));
         setActions(done.suggested_actions);
         if (opts.voice) v?.endOfReply(replyId);
         else if (readAloud) tts.speak(done.assistant_message.content);
@@ -308,6 +310,7 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable, onUserMessage, 
             <div className="text-xs text-gray-400 mb-1">
               {msg.role === 'user' ? 'You' : 'EMORA'}
               {msg.failed && <span className="text-red-300"> · not answered</span>}
+              {msg.quick && <span title="The AI was busy, so EMORA sent a short standard reply. It will reply properly once the AI is back."> · quick reply while the AI reconnects</span>}
             </div>
             <div className="text-sm whitespace-pre-wrap">
               {msg.text}

@@ -131,6 +131,7 @@ export interface ChatMessage {
   content: string;
   status: string;
   safety_flag: string | null;
+  model?: string | null;
   created_at: string;
 }
 
