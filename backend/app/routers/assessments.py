@@ -1,11 +1,13 @@
 import os
 import tempfile
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import APIError, not_found
 from app.core.ratelimit import limiter
 from app.core.timeutil import iso
@@ -65,6 +67,8 @@ def model_statuses(face: FaceExpressionModel, transcriber: Transcriber) -> dict:
                  "message": "ready" if face.available else face.unavailable_reason},
         "voice": voice_slot.status().as_dict(),
         "face_lab": face_lab.enabled(),
+        # browser mode: the page loads the same ViT model (ONNX) and sends only the numbers
+        "face_in_browser": bool(get_settings().face_in_browser and not face_lab.enabled()),
         "speech": {"available": transcriber.available, "version": transcriber.version,
                    "message": "ready" if transcriber.available else transcriber.unavailable_reason},
     }
@@ -129,6 +133,47 @@ def _crisis(db: Session, user: User, flag: str | None, background: BackgroundTas
         return None
     background.add_task(wellbeing.deliver, alert.id)
     return wellbeing.alert_out(alert)
+
+
+FACE_QUALITY_KEYS = ("brightness", "faces_detected", "face_px", "sharpness")
+
+
+class FaceResultIn(BaseModel):
+    """One camera frame analysed in the browser: only numbers, never the image."""
+    status: Literal["ok", "no_face", "low_quality", "error"]
+    probabilities: dict[str, float] | None = None
+    quality: dict[str, float] = Field(default_factory=dict)
+    message: str | None = Field(None, max_length=200)
+    model_version: str = Field("vit-face-expression-onnx-browser", max_length=60)
+
+
+@router.post("/{sid}/face-result")
+def face_result(sid: str, body: FaceResultIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.services.face_model import LABEL_MAP
+
+    s = _get_session(db, user, sid)
+    _require_active(s)
+    limiter.check(f"frame:{sid}", limit=90, window_seconds=60)
+    probs = None
+    if body.status == "ok":
+        if not body.probabilities:
+            raise APIError(422, "missing_probabilities", "An ok frame needs emotion probabilities.")
+        merged: dict[str, float] = {}
+        for label, p in body.probabilities.items():
+            if not 0 <= p <= 1:
+                raise APIError(422, "bad_probability", "Probabilities must be between 0 and 1.")
+            key = LABEL_MAP.get(label.lower(), label.lower())
+            merged[key] = merged.get(key, 0.0) + float(p)
+        total = sum(merged.values()) or 1.0
+        probs = {k: round(v / total, 4) for k, v in merged.items()}
+    quality = {k: round(float(v), 1) for k, v in body.quality.items() if k in FACE_QUALITY_KEYS}
+    quality["analysed_in"] = "browser"
+    p = ModalityPrediction(session_id=s.id, user_id=user.id, modality="face", status=body.status,
+                           probabilities=probs, confidence=round(max(probs.values()), 4) if probs else None,
+                           quality=quality, model_version=body.model_version, message=body.message)
+    db.add(p)
+    db.commit()
+    return _pred_out(p)
 
 
 class TextIn(BaseModel):
