@@ -9,6 +9,7 @@ os.environ["JWT_SECRET"] = "test-secret-test-secret-test-secret-123"
 os.environ["EMAIL_PROVIDER"] = "none"
 os.environ.pop("GEMINI_API_KEY", None)
 os.environ["FACE_MODEL_ENABLED"] = "false"
+os.environ["BACKGROUND_WATCHERS"] = "false"
 os.environ["TRANSCRIPTION_ENABLED"] = "false"
 
 import pytest  # noqa: E402

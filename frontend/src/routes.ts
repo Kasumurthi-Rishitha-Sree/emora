@@ -13,6 +13,10 @@ export const pageLoaders: Record<string, () => Promise<unknown>> = {
   '/community': () => import('./pages/Community'),
   '/messages': () => import('./pages/Messages'),
   '/reach-out': () => import('./pages/ReachOut'),
+  '/circles': () => import('./pages/Circles'),
+  '/listeners': () => import('./pages/Listeners'),
+  '/meetups': () => import('./pages/Meetups'),
+  '/checkups': () => import('./pages/Checkups'),
 };
 
 const started = new Set<string>();

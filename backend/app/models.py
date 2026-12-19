@@ -143,6 +143,168 @@ class ConnectionAction(Base):
     __table_args__ = (Index("ix_connection_user_time", "user_id", "created_at"),)
 
 
+def _fk(table: str) -> Mapped[str]:
+    return mapped_column(String(36), ForeignKey(f"{table}.id", ondelete="CASCADE"), index=True, nullable=False)
+
+
+# ---- circles: small moderated groups (circles-v1) ---------------------------------------------
+class Circle(Base):
+    __tablename__ = "circles"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    topic: Mapped[str] = mapped_column(String(24), nullable=False)
+    language: Mapped[str] = mapped_column(String(5), default="en", nullable=False)
+    description: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_by: Mapped[str] = _uid_fk()
+    max_members: Mapped[int] = mapped_column(Integer, default=8, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class CircleMember(Base):
+    __tablename__ = "circle_members"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    circle_id: Mapped[str] = _fk("circles")
+    user_id: Mapped[str] = _uid_fk()
+    role: Mapped[str] = mapped_column(String(12), default="member", nullable=False)  # member | moderator
+    alias: Mapped[str] = mapped_column(String(40), nullable=False)  # anonymous name inside the circle
+    show_name: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (UniqueConstraint("circle_id", "user_id", name="uq_circle_member"),)
+
+
+class CirclePost(Base):
+    __tablename__ = "circle_posts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    circle_id: Mapped[str] = _fk("circles")
+    user_id: Mapped[str] = _uid_fk()
+    body: Mapped[str] = mapped_column(String(1000), nullable=False)
+    safety_flag: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    status: Mapped[str] = mapped_column(String(12), default="visible", nullable=False)  # visible | hidden
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class CircleReport(Base):
+    __tablename__ = "circle_reports"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    post_id: Mapped[str] = _fk("circle_posts")
+    reporter_id: Mapped[str] = _uid_fk()
+    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (UniqueConstraint("post_id", "reporter_id", name="uq_circle_report"),)
+
+
+# ---- peer listeners (listeners-v1) --------------------------------------------------------------
+class ListenerProfile(Base):
+    __tablename__ = "listener_profiles"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), unique=True,
+                                         nullable=False)
+    status: Mapped[str] = mapped_column(String(12), default="training", nullable=False)  # training | active | paused
+    languages: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    topics: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    bio: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    trained_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paused_reason: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ListenerChat(Base):
+    __tablename__ = "listener_chats"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    seeker_id: Mapped[str] = _uid_fk()
+    listener_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True,
+                                             nullable=False)
+    topic: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    status: Mapped[str] = mapped_column(String(12), default="open", nullable=False)  # open | ended
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ListenerMessage(Base):
+    __tablename__ = "listener_messages"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    chat_id: Mapped[str] = _fk("listener_chats")
+    sender_id: Mapped[str] = _uid_fk()
+    body: Mapped[str] = mapped_column(String(2000), nullable=False)
+    safety_flag: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ListenerRating(Base):
+    __tablename__ = "listener_ratings"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    chat_id: Mapped[str] = mapped_column(String(36), ForeignKey("listener_chats.id", ondelete="CASCADE"), unique=True,
+                                         nullable=False)
+    listener_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True,
+                                             nullable=False)
+    heard: Mapped[int] = mapped_column(Integer, nullable=False)  # 1-5 "did you feel heard?"
+    kind: Mapped[int] = mapped_column(Integer, nullable=False)  # 1-5 "were they kind?"
+    again: Mapped[bool] = mapped_column(Boolean, nullable=False)  # "would you talk to them again?"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ListenerReport(Base):
+    __tablename__ = "listener_reports"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    chat_id: Mapped[str] = _fk("listener_chats")
+    reporter_id: Mapped[str] = _uid_fk()
+    reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+# ---- safe group meetups (meetups-v1) ------------------------------------------------------------
+class Meetup(Base):
+    __tablename__ = "meetups"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    host_id: Mapped[str] = _uid_fk()
+    title: Mapped[str] = mapped_column(String(80), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    category: Mapped[str] = mapped_column(String(16), nullable=False)
+    area: Mapped[str] = mapped_column(String(80), nullable=False)  # shown to everyone
+    venue: Mapped[str] = mapped_column(String(120), nullable=False)  # exact place: host and accepted people only
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    min_people: Mapped[int] = mapped_column(Integer, default=4, nullable=False)
+    max_people: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    women_only: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    status: Mapped[str] = mapped_column(String(12), default="open", nullable=False)  # open | cancelled | paused
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class MeetupRsvp(Base):
+    __tablename__ = "meetup_rsvps"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    meetup_id: Mapped[str] = _fk("meetups")
+    user_id: Mapped[str] = _uid_fk()
+    status: Mapped[str] = mapped_column(String(12), default="requested", nullable=False)  # requested|accepted|declined|cancelled
+    checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    home_safe_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    overdue_alert_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (UniqueConstraint("meetup_id", "user_id", name="uq_meetup_rsvp"),)
+
+
+class MeetupReport(Base):
+    __tablename__ = "meetup_reports"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    meetup_id: Mapped[str] = _fk("meetups")
+    reporter_id: Mapped[str] = _uid_fk()
+    reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+# ---- standard screening questionnaires (screening-v1) -------------------------------------------
+class ScreeningResult(Base):
+    __tablename__ = "screening_results"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = _uid_fk()
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)  # phq9 | gad7
+    answers: Mapped[list] = mapped_column(JSON, nullable=False)
+    score: Mapped[int] = mapped_column(Integer, nullable=False)
+    severity: Mapped[str] = mapped_column(String(24), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class UserBadge(Base):
     __tablename__ = "user_badges"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

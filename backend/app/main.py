@@ -19,6 +19,10 @@ from app.routers import (
     messages,
     reach_out,
     live,
+    circles,
+    listeners,
+    meetups,
+    screening,
     voice_agent,
     health,
     insights,
@@ -51,8 +55,17 @@ def create_app() -> FastAPI:
     )
     install_error_handlers(app)
     for r in (health, auth, users, dashboard, journal, checkins, chat, assessments, stress, speech, insights,
-              reports, contacts, sos, support, habits, social, messages, reach_out, voice_agent, live, face_lab):
+              reports, contacts, sos, support, habits, social, messages, reach_out, voice_agent, live, circles,
+              listeners, meetups, screening, face_lab):
         app.include_router(r.router)
+
+    @app.on_event("startup")
+    async def _start_watchers() -> None:
+        import asyncio
+
+        if settings.background_watchers:
+            asyncio.get_running_loop().create_task(meetups.overdue_watcher())
+
     return app
 
 

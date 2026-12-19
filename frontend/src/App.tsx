@@ -25,6 +25,10 @@ const Habits = lazy(() => import('./pages/Habits').then((m) => ({ default: m.Hab
 const Community = lazy(() => import('./pages/Community').then((m) => ({ default: m.Community })));
 const Messages = lazy(() => import('./pages/Messages').then((m) => ({ default: m.Messages })));
 const ReachOut = lazy(() => import('./pages/ReachOut').then((m) => ({ default: m.ReachOut })));
+const Circles = lazy(() => import('./pages/Circles').then((m) => ({ default: m.Circles })));
+const Listeners = lazy(() => import('./pages/Listeners').then((m) => ({ default: m.Listeners })));
+const Meetups = lazy(() => import('./pages/Meetups').then((m) => ({ default: m.Meetups })));
+const Checkups = lazy(() => import('./pages/Checkups').then((m) => ({ default: m.Checkups })));
 const UserProfile = lazy(() => import('./pages/UserProfile').then((m) => ({ default: m.UserProfile })));
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
@@ -62,6 +66,10 @@ function AppRoutes() {
           <Route path="/wellness" element={P(<Wellness />)} />
           <Route path="/consultation" element={P(<Consultation />)} />
           <Route path="/reach-out" element={P(<ReachOut />)} />
+          <Route path="/circles" element={P(<Circles />)} />
+          <Route path="/listeners" element={P(<Listeners />)} />
+          <Route path="/meetups" element={P(<Meetups />)} />
+          <Route path="/checkups" element={P(<Checkups />)} />
           <Route path="/contacts" element={P(<Contacts />)} />
           <Route path="/sos" element={P(<Sos />)} />
           <Route path="/settings" element={P(<Settings />)} />

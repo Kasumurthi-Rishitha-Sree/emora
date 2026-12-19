@@ -169,6 +169,31 @@ export const Insights = () => {
             </GlassCard>
           )}
 
+          <GlassCard title="Patterns we noticed" right={<SourceBadge kind="computed" />} className="lg:col-span-2">
+            {data.signals && data.signals.items.length > 0 ? (
+              <ul className="space-y-3" data-testid="signals">
+                {data.signals.items.map((s) => (
+                  <li key={s.key}>
+                    <div className="text-sm font-semibold text-gray-100">{s.title}</div>
+                    <div className="text-sm text-gray-300">{s.detail}</div>
+                    <div className="text-xs text-gray-500">Based on your {s.basis}</div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-gray-400">Nothing unusual compared with your previous weeks.</p>
+            )}
+            <p className="text-xs text-gray-500 mt-3">{data.signals?.disclaimer}</p>
+            {data.screening && data.screening.length > 0 && (
+              <div className="mt-4 text-sm text-gray-300">
+                <div className="font-semibold text-gray-100 mb-1">Check-ups</div>
+                {data.screening.slice(-4).reverse().map((r, i) => (
+                  <div key={i}>{new Date(r.at).toLocaleDateString()} · {r.kind === 'phq9' ? 'PHQ-9' : 'GAD-7'}: {r.score} ({r.severity})</div>
+                ))}
+              </div>
+            )}
+          </GlassCard>
+
           <GlassCard title="Emotional strain over time" right={<SourceBadge kind="computed" />} className="lg:col-span-2">
             {data.strain_sessions.length > 0 ? (
               <>

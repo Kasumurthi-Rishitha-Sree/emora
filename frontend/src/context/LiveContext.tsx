@@ -3,7 +3,7 @@ import { API_BASE_URL } from '../api/client';
 import { liveApi } from '../api/community';
 import { useAuth } from './AuthContext';
 
-export type LiveEvent = { type: 'message' | 'typing' | 'social'; from?: string };
+export type LiveEvent = { type: 'message' | 'typing' | 'social' | 'circle' | 'listener'; from?: string; circle?: string; chat?: string };
 
 /** Opens one Server-Sent Events stream per signed-in tab and re-broadcasts each event as a window event
  * ("emora:live"), so any page can react without polling. Reconnects with a fresh ticket if the stream drops. */

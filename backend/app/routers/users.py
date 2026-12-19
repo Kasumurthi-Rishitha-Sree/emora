@@ -15,7 +15,11 @@ from app.models import (
     AuditLog,
     CheckIn,
     CloseFriendship,
+    CirclePost,
     ConnectionAction,
+    ListenerMessage,
+    MeetupRsvp,
+    ScreeningResult,
     DirectMessage,
     Conversation,
     EmergencyEvent,
@@ -119,6 +123,15 @@ def export_my_data(user: User = Depends(get_current_user), db: Session = Depends
         "interventions": [{"activity_id": i.activity_id, "action": i.action, "source": i.source,
                            "reason": i.reason, "created_at": iso(i.created_at)}
                           for i in rows(InterventionInteraction, InterventionInteraction.created_at)],
+        "screening_results": [{"kind": r.kind, "answers": r.answers, "score": r.score, "severity": r.severity,
+                               "created_at": iso(r.created_at)} for r in rows(ScreeningResult, ScreeningResult.created_at)],
+        "circle_posts": [{"circle_id": p.circle_id, "body": p.body, "status": p.status, "created_at": iso(p.created_at)}
+                         for p in rows(CirclePost, CirclePost.created_at)],
+        "meetup_rsvps": [{"meetup_id": r.meetup_id, "status": r.status, "checked_in_at": iso(r.checked_in_at),
+                          "home_safe_at": iso(r.home_safe_at)} for r in rows(MeetupRsvp, MeetupRsvp.created_at)],
+        "listener_messages_sent": [{"chat_id": m.chat_id, "body": m.body, "created_at": iso(m.created_at)}
+                                   for m in db.scalars(select(ListenerMessage).where(ListenerMessage.sender_id == user.id)
+                                                       .order_by(ListenerMessage.created_at))],
         "connection_actions": [{"kind": a.kind, "step": a.step, "person": a.person, "created_at": iso(a.created_at)}
                                for a in rows(ConnectionAction, ConnectionAction.created_at)],
         "trusted_contacts": [{"name": c.name, "email": c.email, "relationship": c.relationship_label,

@@ -61,8 +61,17 @@ def _recent(db: Session, user_id: str, kinds: tuple[str, ...], within: timedelta
     return bool(last and as_utc(last.created_at) > utcnow() - within)
 
 
-def compose(kind: str, user: User, contact_name: str) -> tuple[str, str]:
+def compose(kind: str, user: User, contact_name: str, trigger: dict | None = None) -> tuple[str, str]:
     name = user.display_name
+    if kind == "meetup_overdue":
+        t = trigger or {}
+        return (f"Please check on {name}", (
+            f"Hi {contact_name},\n\n"
+            f"{name} went to a group meetup through EMORA (\"{t.get('title', 'a meetup')}\", in {t.get('area', 'a public place')}) "
+            f"that ended at {t.get('ended', 'earlier today')}. They checked in there but have not yet marked themselves "
+            f"home safe.\n\nIt is probably nothing, but please call or message them to make sure they are okay. "
+            f"If you cannot reach them and are worried, call 112 (emergency, India).\n\n"
+            f"- EMORA (you received this because {name} added you as a trusted contact)"))
     if kind == "strain_checkin":
         return (f"A friendly nudge about {name}", (
             f"Hi {contact_name},\n\n"
@@ -106,7 +115,7 @@ def deliver(alert_id: str, provider: EmailProvider | None = None, sleep=time.sle
             if not c:
                 out.append({**r, "status": "not_sent", "error": "contact removed"})
                 continue
-            subject, text = compose(alert.kind, user, c.name)
+            subject, text = compose(alert.kind, user, c.name, alert.trigger)
             res = None
             for attempt in range(1 + len(RETRY_DELAYS)):
                 res = provider.send(c.email, subject, text, reply_to=user.email)

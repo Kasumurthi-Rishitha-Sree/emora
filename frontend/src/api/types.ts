@@ -270,6 +270,8 @@ export interface Insights {
   strain_by_day: { date: string; avg_strain: number; sessions: number }[];
   strain_sessions: { at: string; date: string; local_time: string; score: number; level: string | null }[];
   strain_baseline?: { usual: number; spread: number; low: number; high: number; sessions: number } | null;
+  signals?: { version: string; items: { key: string; title: string; detail: string; basis: string }[]; disclaimer: string };
+  screening?: { kind: string; score: number; severity: string; at: string }[];
   events: { at: string; local_time: string; date: string; source: string; emotions: string[]; detail: string | null }[];
   assessments: {
     completed: number;

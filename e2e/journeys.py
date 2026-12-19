@@ -431,6 +431,48 @@ def reach_out(page):
     expect(page.get_by_test_id("dash-reach")).to_have_text("2", timeout=10000)
 
 
+@step("I1 circles, peer listener training, a safe meetup and a PHQ-9 check-up")
+def together(page):
+    import datetime as _dt
+    page.goto(f"{APP}/circles")
+    page.get_by_role("button", name="Start a circle").click()
+    page.get_by_placeholder("Circle name").fill("Exam warriors")
+    page.get_by_role("button", name="Create circle").click()
+    page.get_by_label("Write to the circle").fill("Physics tomorrow, wish me luck")
+    page.get_by_role("button", name="Post").click()
+    expect(page.get_by_role("log", name="Circle posts").get_by_text("Physics tomorrow, wish me luck")).to_be_visible(timeout=10000)
+
+    page.goto(f"{APP}/listeners")
+    page.get_by_role("button", name="Become a listener").click()
+    page.get_by_role("button", name="Continue to training").click()
+    quiz = page.get_by_test_id("listener-quiz")
+    for i, choice in enumerate([1, 1, 0, 1, 1]):
+        quiz.locator(f"input[name=q{i}]").nth(choice).check()
+    page.get_by_role("button", name="Submit").click()
+    expect(page.get_by_text("Your listener profile")).to_be_visible(timeout=10000)
+
+    page.goto(f"{APP}/meetups")
+    page.get_by_role("button", name="Host a meetup").click()
+    page.get_by_placeholder("Title, e.g. Sunday morning walk").fill("Evening study group")
+    page.get_by_placeholder("Area everyone sees, e.g. Benz Circle, Vijayawada").fill("MG Road")
+    page.get_by_placeholder("Exact public place (shown only to accepted people)").fill("City library, 1st floor")
+    page.get_by_label("Date").fill((_dt.date.today() + _dt.timedelta(days=2)).isoformat())
+    page.get_by_label("It's a public place").check()
+    page.get_by_label("I'm 18 or older").check()
+    page.get_by_role("button", name="Create meetup").click()
+    expect(page.get_by_test_id("meetup-list").get_by_text("City library, 1st floor (MG Road)")).to_be_visible(timeout=10000)
+
+    page.goto(f"{APP}/checkups")
+    page.get_by_role("button", name=re.compile("PHQ-9")).click()
+    form = page.get_by_test_id("screening-form")
+    expect(form).to_be_visible(timeout=10000)
+    for li in form.locator("li").all():
+        li.get_by_role("button", name="Several days").click()
+    page.get_by_role("button", name="See my result").click()
+    expect(page.get_by_test_id("screening-severity")).to_have_text("mild", timeout=10000)
+    shot(page, "20-checkup")
+
+
 @step("C2 SOS with location: event, email with map link, real status, cancel")
 def sos(page):
     before = smtp_log().count("SOS from Asha")
@@ -659,7 +701,7 @@ if __name__ == "__main__":
         TOKEN[0] = page.evaluate("localStorage.getItem('emora_token')") or ""
         for fn in (checkin, journal, reflect, correct, gemini_down_journal, chat, crisis, method_request, chat_history,
                    voice_chat, natural_voice_down, chat_down, assessment, session_discard,
-                   insights, wellness, dashboard_report, contacts, crisis_alerts, reach_out, sos, sos_idem, sos_email_down, isolation, friends, language, logout):
+                   insights, wellness, dashboard_report, contacts, crisis_alerts, reach_out, together, sos, sos_idem, sos_email_down, isolation, friends, language, logout):
             fn(page)
         browser.close()
     failed = [r for r in RESULTS if not r[1]]

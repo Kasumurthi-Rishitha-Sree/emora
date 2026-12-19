@@ -1,7 +1,7 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import {
-  BarChart3, BookOpen, Brain, Droplet, HeartHandshake, Home, LayoutDashboard, Leaf, LifeBuoy, LogIn, LogOut, Menu, MessageCircle,
+  BarChart3, BookOpen, Brain, ClipboardList, Droplet, Ear, HeartHandshake, Home, MapPin, UsersRound, LayoutDashboard, Leaf, LifeBuoy, LogIn, LogOut, Menu, MessageCircle,
   Monitor, Moon, Settings, ShieldAlert, Sun, Users, X, type LucideIcon,
 } from 'lucide-react';
 import { socialApi } from '../api/community';
@@ -27,12 +27,16 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { path: '/habits', label: 'nav.habits', icon: Droplet },
       { path: '/wellness', label: 'nav.wellness', icon: Leaf },
       { path: '/insights', label: 'nav.insights', icon: BarChart3 },
+      { path: '/checkups', label: 'nav.checkups', icon: ClipboardList },
     ],
   },
   {
     title: 'nav.groupPeople',
     items: [
       { path: '/reach-out', label: 'nav.reachOut', icon: HeartHandshake },
+      { path: '/circles', label: 'nav.circles', icon: UsersRound },
+      { path: '/listeners', label: 'nav.listeners', icon: Ear },
+      { path: '/meetups', label: 'nav.meetups', icon: MapPin },
       { path: '/community', label: 'nav.community', icon: Users },
       { path: '/messages', label: 'nav.messages', icon: MessageCircle },
       { path: '/consultation', label: 'nav.support', icon: LifeBuoy },

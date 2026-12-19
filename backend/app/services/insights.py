@@ -21,6 +21,20 @@ UNPLEASANT = {"sad", "lonely", "disappointed", "grieving", "hurt", "anxious", "w
 MIN_POINTS_FOR_TREND = 3
 
 
+def _signals(db, user) -> dict:
+    from app.services.signals import compute
+
+    return compute(db, user)
+
+
+def _screening(db, user, start) -> list[dict]:
+    from app.models import ScreeningResult
+
+    rows = db.scalars(select(ScreeningResult).where(ScreeningResult.user_id == user.id)
+                      .order_by(ScreeningResult.created_at)).all()
+    return [{"kind": r.kind, "score": r.score, "severity": r.severity, "at": iso(r.created_at)} for r in rows]
+
+
 def _personal_baseline(sessions) -> dict | None:
     from app.services.personal import baseline
 
@@ -240,6 +254,8 @@ def compute(db: Session, user: User, days: int, start: datetime | None = None) -
         "strain_sessions": sorted(strain_sessions, key=lambda r: r["at"] or ""),
         # the person's own usual range (personal-v1), shown as a band on the chart
         "strain_baseline": _personal_baseline(sessions),
+        "signals": _signals(db, user),
+        "screening": _screening(db, user, start),
         "events": events[:MAX_EVENTS],
         "assessments": {"completed": len(sessions), "dominant_expression_frequency": dict(dom),
                         "items": assess_items[-20:],
