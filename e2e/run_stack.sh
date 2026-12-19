@@ -14,7 +14,8 @@ export DATABASE_URL="sqlite:///$LOG/e2e.db" JWT_SECRET="e2e-secret-e2e-secret-e2
   GEMINI_API_KEY=fake-key GEMINI_BASE_URL=http://127.0.0.1:8765 \
   EMAIL_PROVIDER=smtp SMTP_HOST=127.0.0.1 SMTP_PORT=1025 SMTP_USE_TLS=false EMAIL_FROM=emora@test.local \
   PUBLIC_API_URL=http://localhost:8000 PUBLIC_APP_URL=http://localhost:3000 \
-  CORS_ORIGINS=http://localhost:3000 FACE_MODEL_ENABLED=false
+  CORS_ORIGINS=http://localhost:3000 FACE_MODEL_ENABLED=false \
+  ELEVENLABS_API_KEY=e2e-fake-key ELEVENLABS_AGENT_ID=agent_e2e ELEVENLABS_BASE_URL=http://127.0.0.1:8765
 rm -f "$LOG/e2e.db"
 alembic upgrade head > "$LOG/migrate.log" 2>&1
 uvicorn app.main:app --port 8000 > "$LOG/backend.log" 2>&1 &

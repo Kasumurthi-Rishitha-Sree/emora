@@ -42,6 +42,12 @@ class Settings(BaseSettings):
     gemini_base_url: str | None = Field(None, alias="GEMINI_BASE_URL")
     # When every model is busy, answer with a short labelled standard reply instead of an error.
     chat_offline_fallback: bool = Field(True, alias="CHAT_OFFLINE_FALLBACK")
+    # ElevenLabs voice agent (optional). The key stays on the server; the browser only gets a short-lived signed URL.
+    elevenlabs_api_key: str | None = Field(None, alias="ELEVENLABS_API_KEY")
+    elevenlabs_agent_id: str | None = Field(None, alias="ELEVENLABS_AGENT_ID")
+    # Turn on only after enabling "overrides" for prompt, first message and language in the agent's Security settings.
+    elevenlabs_overrides: bool = Field(False, alias="ELEVENLABS_OVERRIDES")
+    elevenlabs_base_url: str = Field("https://api.elevenlabs.io", alias="ELEVENLABS_BASE_URL")  # tests only
 
     # --- Email ---
     # one of: brevo | resend | smtp | console | none

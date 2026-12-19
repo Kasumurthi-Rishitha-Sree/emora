@@ -17,6 +17,7 @@ from app.routers import (
     dashboard,
     health,
     reach_out,
+    voice_agent,
     sos,
     speech,
     users,
@@ -41,7 +42,7 @@ def create_app() -> FastAPI:
     )
     install_error_handlers(app)
     # Prototype build: login, dashboard with check-ins, live session (with companion chat), trusted contacts and SOS.
-    for r in (health, auth, users, dashboard, checkins, chat, assessments, speech, contacts, sos, reach_out, face_lab):
+    for r in (health, auth, users, dashboard, checkins, chat, assessments, speech, contacts, sos, reach_out, voice_agent, face_lab):
         app.include_router(r.router)
     return app
 
