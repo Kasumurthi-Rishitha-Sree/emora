@@ -98,9 +98,12 @@ export const speechApi = {
 
 export const assessmentsApi = {
   models: () =>
-    data<{ face: ModelStatus; voice: ModelStatus; speech: ModelStatus; face_lab?: boolean }>(apiClient.get('/api/assessments/models')),
+    data<{ face: ModelStatus; voice: ModelStatus; speech: ModelStatus; face_lab?: boolean; face_in_browser?: boolean }>(apiClient.get('/api/assessments/models')),
   start: () => data<AssessmentSession>(apiClient.post('/api/assessments')),
   list: () => data<{ items: AssessmentSession[] }>(apiClient.get('/api/assessments')),
+  /** a frame analysed on this device: only the numbers are sent */
+  faceResult: (id: string, body: { status: string; probabilities?: Record<string, number>; quality: Record<string, number>; message?: string; model_version: string }) =>
+    data<ModalityPrediction>(apiClient.post(`/api/assessments/${id}/face-result`, body)),
   frame: (id: string, blob: Blob) => {
     const fd = new FormData();
     fd.append('image', blob, 'frame.jpg');

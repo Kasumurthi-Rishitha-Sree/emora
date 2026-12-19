@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     # Demo only: keep face-frame thumbnails and measurements on THIS computer for the Face Analysis Lab
     # (http://localhost:8000/face-lab). Off by default; never enable on a shared server.
     face_lab: bool = Field(False, alias="FACE_LAB")
+    # Run the face model in the user's browser (video never leaves the device). Falls back to the server
+    # automatically if the browser model files are missing. Off while the Face Lab is on (it needs the frames).
+    face_in_browser: bool = Field(True, alias="FACE_IN_BROWSER")
     face_lab_dir: str = Field("face_lab_data", alias="FACE_LAB_DIR")
     face_model_name: str = Field("trpakov/vit-face-expression", alias="FACE_MODEL_NAME")
     transcription_enabled: bool = Field(True, alias="TRANSCRIPTION_ENABLED")

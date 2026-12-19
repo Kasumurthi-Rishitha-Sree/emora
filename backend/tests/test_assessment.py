@@ -179,3 +179,22 @@ def test_unusable_voice_recording_is_low_quality_not_error(client, auth, face_ov
         assert "voice" in c["missing_modalities"]
     finally:
         voice_slot.override = None
+
+
+def test_browser_face_result_stores_numbers_only(client, auth):
+    sid = client.post("/api/assessments", headers=auth).json()["id"]
+    models = client.get("/api/assessments/models", headers=auth).json()
+    assert models["face_in_browser"] is True
+    r = client.post(f"/api/assessments/{sid}/face-result", headers=auth, json={
+        "status": "ok", "probabilities": {"happy": 0.6, "neutral": 0.3, "sad": 0.1},
+        "quality": {"brightness": 120, "face_px": 140, "sharpness": 55, "secret": 1}})
+    body = r.json()
+    assert r.status_code == 200 and body["status"] == "ok" and body["confidence"] == 0.6
+    r = client.post(f"/api/assessments/{sid}/face-result", headers=auth,
+                    json={"status": "low_quality", "quality": {"brightness": 12}, "message": "Too dark"})
+    assert r.json()["status"] == "low_quality"
+    bad = client.post(f"/api/assessments/{sid}/face-result", headers=auth, json={"status": "ok"})
+    assert bad.status_code == 422
+    done = client.post(f"/api/assessments/{sid}/complete", headers=auth).json()
+    face = done["consolidated"]["modalities"]["face"]
+    assert face["status"] == "ok" and face["frames_used"] == 1 and face["frames_received"] == 2

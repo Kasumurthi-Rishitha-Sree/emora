@@ -10,6 +10,7 @@ import type { VoiceState } from '../hooks/useVoiceConversation';
 import { useTheme } from '../context/ThemeContext';
 import { useLang } from '../context/LanguageContext';
 import { NeonButton } from '../components/NeonButton';
+import { LOCAL_FACE_VERSION, analyseLocally, loadLocalFace } from '../services/localFace';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { EmotionRing } from '../components/EmotionRing';
 import { CompanionChat, type CompanionControl } from '../components/CompanionChat';
@@ -19,7 +20,7 @@ import { Meter, Notice, Pill, SourceBadge, Unavailable } from '../components/ui'
 import { accentHex, borderRgba, emotionColor, glow } from '../utils/theme';
 
 type Phase = 'idle' | 'starting' | 'running' | 'paused' | 'ending' | 'saving';
-type Models = { face: ModelStatus; voice: ModelStatus; speech: ModelStatus; face_lab?: boolean };
+type Models = { face: ModelStatus; voice: ModelStatus; speech: ModelStatus; face_lab?: boolean; face_in_browser?: boolean };
 
 const STRAIN_POLL_MS = 8000;
 const BREATHING_COOLDOWN_MS = 10 * 60 * 1000;
@@ -112,11 +113,34 @@ export const IntegratedSession = () => {
     assessmentsApi.models().then(setModels).catch(() => undefined);
   }, []);
 
+  // face analysis on this device when the browser model is installed (video never leaves the device)
+  const [localFace, setLocalFace] = useState(false);
+  const localFaceRef = useRef(false);
+  useEffect(() => {
+    if (!models?.face_in_browser) return;
+    let alive = true;
+    void loadLocalFace().then((ok) => {
+      if (!alive) return;
+      localFaceRef.current = ok;
+      setLocalFace(ok);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [models?.face_in_browser]);
+
   // ---------------- face ----------------
   const onFrame = useCallback(async (blob: Blob) => {
     const s = sessionRef.current;
     if (!s || phaseRef.current !== 'running') return;
     try {
+      if (localFaceRef.current) {
+        const local = await analyseLocally(blob);
+        const p = await assessmentsApi.faceResult(s.id, { ...local, model_version: LOCAL_FACE_VERSION });
+        setLastFace(p);
+        setFrames((f) => ({ sent: f.sent + 1, usable: f.usable + (p.status === 'ok' ? 1 : 0) }));
+        return;
+      }
       const r = await assessmentsApi.frame(s.id, blob);
       if (r.status === 'unavailable') {
         setFaceUnavailable(('message' in r && r.message) || 'Facial-expression model not available.');
@@ -131,7 +155,7 @@ export const IntegratedSession = () => {
     }
   }, []);
   const camera = useCameraFrames(onFrame, 2000);
-  const faceAvailable = models ? models.face.available : true;
+  const faceAvailable = models ? models.face.available || localFace : true;
 
   // ---------------- voice emotion from the same speech ----------------
   const voiceModelOn = !!models?.voice.available;
@@ -390,7 +414,7 @@ export const IntegratedSession = () => {
           {/* ---------- face ---------- */}
           <div className="bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6" style={cardStyle}>
             <h2 className="text-xl font-bold mb-3" style={{ color: accent }}>{t('session.face')}</h2>
-            {models && !models.face.available ? (
+            {models && !faceAvailable ? (
               <Unavailable title="Facial-expression model not available" message={models.face.message} />
             ) : !cameraWanted ? (
               <Unavailable title="Camera off (public mode)" message="Your face is not analysed. The strain estimate uses your voice and what you say." />
@@ -400,7 +424,7 @@ export const IntegratedSession = () => {
             <video ref={camera.videoRef} muted playsInline className={`w-full rounded-lg border border-slate-700 mb-3 -scale-x-100 ${camera.state === 'on' ? '' : 'hidden'}`} />
             {camera.state === 'on' && (
               <div className="text-xs text-gray-400 mb-2">
-                Frames analysed: {frames.sent} · usable: {frames.usable}
+                Frames analysed{localFace ? ' on this device' : ''}: {frames.sent} · usable: {frames.usable}
                 {lastFace && lastFace.status !== 'ok' && <span className="text-amber-300"> · {lastFace.message}</span>}
               </div>
             )}
@@ -411,7 +435,9 @@ export const IntegratedSession = () => {
                 <p className="text-sm">
                   {models?.face_lab
                     ? 'The camera starts with the session.'
-                    : 'The camera starts with the session. Frames are analysed once and never stored as images.'}
+                    : localFace
+                      ? 'The camera starts with the session. Your face is analysed on this device; the video never leaves it.'
+                      : 'The camera starts with the session. Frames are analysed once and never stored as images.'}
                 </p>
               </div>
             )}

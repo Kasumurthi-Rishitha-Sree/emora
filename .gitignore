@@ -35,3 +35,7 @@ frontend/node_modules/
 
 # Face Analysis Lab (demo only, local thumbnails)
 backend/face_lab_data/
+
+# browser face model files (large; created by backend/scripts/prepare_browser_face_model.py)
+frontend/public/models/
+frontend/public/mediapipe/
