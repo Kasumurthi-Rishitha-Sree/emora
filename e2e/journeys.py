@@ -241,6 +241,14 @@ def voice_chat(page):
     ctx.close()
 
 
+@step("B6 natural voice unavailable: clear message, built-in voice still offered")
+def natural_voice_down(page):
+    page.goto(f"{APP}/session")
+    page.get_by_role("button", name="Talk with the natural voice").click()
+    expect(page.get_by_text(re.compile("built-in voice still works"))).to_be_visible(timeout=20000)
+    expect(page.get_by_role("button", name="Start voice conversation")).to_be_visible()
+
+
 @step("D2 chat while Gemini is down gets a labelled quick reply, never an error")
 def chat_down(page):
     gemini("down")
@@ -648,7 +656,7 @@ if __name__ == "__main__":
         register(page)
         TOKEN[0] = page.evaluate("localStorage.getItem('emora_token')") or ""
         for fn in (checkin, journal, reflect, correct, gemini_down_journal, chat, crisis, method_request, chat_history,
-                   voice_chat, chat_down, assessment, session_discard,
+                   voice_chat, natural_voice_down, chat_down, assessment, session_discard,
                    insights, wellness, dashboard_report, contacts, crisis_alerts, reach_out, sos, sos_idem, sos_email_down, isolation, friends, language, logout):
             fn(page)
         browser.close()

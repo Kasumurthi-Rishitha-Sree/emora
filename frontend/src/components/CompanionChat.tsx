@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { History, Mic, MicOff, PhoneOff, Plus, Send, Trash2, Volume2, VolumeX, X } from 'lucide-react';
-import { chatApi, speechApi } from '../api';
+import { AudioLines, History, Mic, MicOff, PhoneOff, Plus, Send, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { chatApi, speechApi, voiceAgentApi } from '../api';
 import { ApiError, errorMessage } from '../api/client';
 import { streamChat } from '../api/chatStream';
 import type { Safety, WellbeingAlert } from '../api/types';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
 import { useTextToSpeech } from '../hooks/useTextToSpeech';
 import { useVoiceConversation, type VoiceState } from '../hooks/useVoiceConversation';
+import { useElevenAgent } from '../hooks/useElevenAgent';
 import { useTheme } from '../context/ThemeContext';
 import { useLang } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -190,6 +191,31 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable, onUserMessage, 
   );
 
   const voice = useVoiceConversation({ lang: speech, onUtterance: (text) => void send(text, { voice: true }) });
+
+  // natural voice (ElevenLabs agent): every sentence is saved and the person's words are crisis-screened by EMORA
+  const agent = useElevenAgent({
+    onUserText: (text) => {
+      setMessages((p) => [...p, { key: k(), role: 'user', text }]);
+      onUserMessage?.(text, true);
+      voiceAgentApi
+        .turn({ conversation_id: convRef.current, role: 'user', text })
+        .then((r) => {
+          setConv(r.conversation_id);
+          if (r.safety) {
+            onSafety(r.safety);
+            agent.note('SAFETY: the person may be at risk. Stay calm and caring, and ask them to call Tele-MANAS on 14416 or 112, and to let someone they trust be with them.');
+          }
+          if (r.crisis_alert) onCrisisAlert?.(r.crisis_alert);
+        })
+        .catch(() => undefined);
+    },
+    onAgentText: (text) => {
+      setMessages((p) => [...p, { key: k(), role: 'assistant', text }]);
+      voiceAgentApi.turn({ conversation_id: convRef.current, role: 'agent', text }).then((r) => setConv(r.conversation_id)).catch(() => undefined);
+    },
+  });
+  const agentOn = agent.state !== 'off';
+  const AGENT_LABEL = { off: '', connecting: 'Connecting the natural voice…', listening: 'Listening… just talk', speaking: 'Speaking…' } as const;
   voiceRef.current = voice;
   const voiceOn = voice.state !== 'off';
   const voiceStateRef = useRef<VoiceState>('off');
@@ -339,7 +365,23 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable, onUserMessage, 
         </div>
       )}
 
-      {voiceOn ? (
+      {agentOn ? (
+        <div className="rounded-xl border border-cyan-500/40 bg-slate-900/70 p-4 text-center" aria-live="polite" data-testid="agent-panel">
+          <motion.div
+            className="mx-auto mb-3 w-16 h-16 rounded-full flex items-center justify-center"
+            style={{ background: `${accent}22`, border: `2px solid ${accent}` }}
+            animate={agent.state === 'speaking' ? { scale: [1, 1.05, 0.97, 1.05, 1] } : { scale: [1, 1.1, 1] }}
+            transition={{ duration: agent.state === 'speaking' ? 0.9 : 1.6, repeat: Infinity }}
+          >
+            <AudioLines size={26} style={{ color: accent }} />
+          </motion.div>
+          <div className="text-sm font-semibold text-white">{AGENT_LABEL[agent.state]}</div>
+          <div className="text-xs text-gray-400 mt-1">Natural voice by ElevenLabs. What you say is saved here and checked for safety.</div>
+          <button onClick={() => void agent.stop()} className="mt-3 px-3 py-1.5 rounded-lg border border-red-500/60 text-red-300 text-sm hover:bg-red-500/10">
+            <PhoneOff size={14} className="inline mr-1" /> End call
+          </button>
+        </div>
+      ) : voiceOn ? (
         <div className="rounded-xl border border-cyan-500/40 bg-slate-900/70 p-4 text-center" aria-live="polite">
           <motion.div
             className="mx-auto mb-3 w-16 h-16 rounded-full flex items-center justify-center"
@@ -411,6 +453,13 @@ export const CompanionChat = ({ onSafety, speechToTextAvailable, onUserMessage, 
             </>
           )}
           {voice.supported && <p className="text-xs text-gray-500 mt-2">Talk naturally; EMORA replies out loud and keeps listening until you end it.</p>}
+          {agent.available && (
+            <button onClick={() => void agent.start(`The person's chosen language is ${({ en: 'English', te: 'Telugu', hi: 'Hindi' } as const)[lang]}. Reply in it.`)}
+              disabled={busy} className="mt-2 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-cyan-500/60 py-2 text-sm text-cyan-200 hover:bg-cyan-500/10">
+              <AudioLines size={16} /> Talk with the natural voice
+            </button>
+          )}
+          {agent.error && <p className="text-xs text-red-300 mt-2">{agent.error}</p>}
         </>
       )}
 

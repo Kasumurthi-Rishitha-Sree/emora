@@ -47,6 +47,10 @@ class H(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path.startswith("/v1/convai/"):  # ElevenLabs stand-in: always unavailable, to test the fallback
+            self.send_response(503)
+            self.end_headers()
+            return
         if self.path.startswith("/mode"):
             STATE["mode"] = self.path.split("set=")[-1]
         self.send_response(200)

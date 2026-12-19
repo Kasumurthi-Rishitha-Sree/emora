@@ -201,6 +201,18 @@ export const reachOutApi = {
     data<{ id: string; xp: number; summary: ReachOutSummary }>(apiClient.post('/api/reach-out/actions', body)),
 };
 
+export const voiceAgentApi = {
+  status: () => data<{ available: boolean; provider: string }>(apiClient.get('/api/voice-agent/status')),
+  session: () =>
+    data<{ signed_url: string; dynamic_variables: Record<string, string>; overrides?: Record<string, unknown> }>(
+      apiClient.post('/api/voice-agent/session'),
+    ),
+  turn: (body: { conversation_id?: string | null; role: 'user' | 'agent'; text: string }) =>
+    data<{ conversation_id: string; safety: Safety | null; crisis_alert: WellbeingAlert | null }>(
+      apiClient.post('/api/voice-agent/turn', body),
+    ),
+};
+
 export const contactsApi = {
   list: () =>
     data<{ items: Contact[]; shared_during_sos: string[]; never_shared: string[]; checkin_info: string; crisis_info: string }>(
