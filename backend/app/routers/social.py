@@ -65,6 +65,13 @@ def suggest_username(db: Session, base: str) -> str:
 
 
 # ------------------------------------------------------------------ helpers
+def _notify(user_id: str) -> None:
+    """Tell the other person's open pages that their requests or connections changed (live updates)."""
+    from app.services.live import broker
+
+    broker.publish(user_id, {"type": "social"})
+
+
 def _follow(db: Session, follower_id: str, followee_id: str) -> Follow | None:
     return db.scalar(select(Follow).where(Follow.follower_id == follower_id, Follow.followee_id == followee_id))
 
@@ -258,6 +265,7 @@ def follow(username: str, user: User = Depends(get_current_user), db: Session = 
         f.status, f.accepted_at = "accepted", utcnow()
         audit(db, user.id, "followed_back", target=other.id)
         db.commit()
+    _notify(other.id)
     return card(db, user, other)
 
 
@@ -297,6 +305,7 @@ def answer_request(fid: str, action: Literal["accept", "decline"], user: User = 
         db.delete(f)
     audit(db, user.id, f"follow_{action}ed", follower=other.id)
     db.commit()
+    _notify(other.id)
     return card(db, user, other)
 
 
@@ -345,6 +354,7 @@ def request_close(username: str, user: User = Depends(get_current_user), db: Ses
         c.status, c.accepted_at = "accepted", utcnow()
         audit(db, user.id, "close_accepted", other=other.id)
     db.commit()
+    _notify(other.id)
     return card(db, user, other)
 
 
@@ -357,6 +367,7 @@ def accept_close(username: str, user: User = Depends(get_current_user), db: Sess
     c.status, c.accepted_at = "accepted", utcnow()
     audit(db, user.id, "close_accepted", other=other.id)
     db.commit()
+    _notify(other.id)
     return card(db, user, other)
 
 

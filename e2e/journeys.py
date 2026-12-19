@@ -587,13 +587,15 @@ def friends(page):
     p2.get_by_role("button", name="Send").click()
     expect(p2.get_by_role("log", name="Messages").get_by_text("Good luck with the exam tomorrow!")).to_be_visible(timeout=10000)
     page.goto(f"{APP}/dashboard")
-    expect(page.get_by_label("1 unread messages")).to_be_visible(timeout=40000)
+    expect(page.get_by_label("1 unread messages")).to_be_visible(timeout=15000)
     page.goto(f"{APP}/messages")
     page.get_by_role("list", name="Conversations").get_by_role("button", name=re.compile("Nayana")).click()
     expect(page.get_by_role("log", name="Messages").get_by_text("Good luck with the exam tomorrow!")).to_be_visible(timeout=10000)
     page.get_by_label("Write a message").fill("Thank you!")
+    expect(p2.get_by_test_id("dm-status")).to_have_text("typing…", timeout=10000)  # live typing indicator
     page.get_by_role("button", name="Send").click()
-    expect(p2.get_by_role("log", name="Messages").get_by_text("Thank you!")).to_be_visible(timeout=10000)
+    # arrives live (the fallback poll is 30 s, so this proves the event stream works)
+    expect(p2.get_by_role("log", name="Messages").get_by_text("Thank you!")).to_be_visible(timeout=8000)
     shot(page, "17-messages")
 
     # now both see each other's limited mood view

@@ -173,3 +173,10 @@ export const messagesApi = {
       apiClient.post(`/api/messages/${u}`, { body }),
     ),
 };
+
+export const liveApi = {
+  ticket: () => data<{ ticket: string; expires_in: number }>(apiClient.post('/api/live/ticket')),
+  typing: (username: string) => apiClient.post('/api/live/typing', { username }),
+  presence: (usernames: string[]) =>
+    data<{ online: Record<string, boolean> }>(apiClient.get('/api/live/presence', { params: { usernames: usernames.join(',') } })),
+};

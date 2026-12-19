@@ -4,6 +4,7 @@ import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LocationProvider } from './context/LocationContext';
 import { LanguageProvider } from './context/LanguageContext';
+import { LiveProvider } from './context/LiveContext';
 import { Navbar } from './components/Navbar';
 import { NudgePopup } from './components/NudgePopup';
 import { LoadingSpinner } from './components/LoadingSpinner';
@@ -83,9 +84,11 @@ function App() {
     <ThemeProvider>
       <AuthProvider>
         <LanguageProvider>
-          <LocationProvider>
-            <AppRoutes />
-          </LocationProvider>
+          <LiveProvider>
+            <LocationProvider>
+              <AppRoutes />
+            </LocationProvider>
+          </LiveProvider>
         </LanguageProvider>
       </AuthProvider>
     </ThemeProvider>

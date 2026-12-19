@@ -116,5 +116,8 @@ def send(username: str, body: MessageIn, user: User = Depends(get_current_user),
     m = DirectMessage(sender_id=user.id, recipient_id=other.id, body=text)
     db.add(m)
     db.commit()
+    from app.services.live import broker
+
+    broker.publish(other.id, {"type": "message", "from": user.username})
     flag = screen(text)
     return {"message": _msg_out(m, user.id), "safety": safety_payload(flag) if flag else None}
