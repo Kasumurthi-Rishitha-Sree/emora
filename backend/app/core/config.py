@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     app_name: str = "EMORA"
     public_app_url: str = Field("http://localhost:3000", alias="PUBLIC_APP_URL")
     public_api_url: str = Field("http://localhost:8000", alias="PUBLIC_API_URL")
-    cors_origins: str = Field("http://localhost:3000,http://127.0.0.1:3000", alias="CORS_ORIGINS")
+    cors_origins: str = Field("http://localhost:3000,http://127.0.0.1:3000,https://localhost,capacitor://localhost", alias="CORS_ORIGINS")
 
     # --- Database ---
     database_url: str = Field("sqlite:///./emora.db", alias="DATABASE_URL")

@@ -7,9 +7,13 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0"
+    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
+    "android:sync": "tsc && vite build && cap sync android",
+    "android:open": "cap open android"
   },
   "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
     "@elevenlabs/client": "^1.44.0",
     "@fontsource/plus-jakarta-sans": "^5.3.1",
     "@huggingface/transformers": "^4.3.2",
@@ -23,6 +27,7 @@
     "recharts": "^2.10.3"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.1",
     "@types/react": "^18.2.43",
     "@types/react-dom": "^18.2.17",
     "@typescript-eslint/eslint-plugin": "^6.14.0",
