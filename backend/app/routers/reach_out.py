@@ -43,13 +43,14 @@ def draft(body: DraftIn, user: User = Depends(get_current_user),
     person = (body.person or "").strip() or None
     situation = (body.situation or "").strip() or None
     flag = screen(situation or "")
+    language = body.language or {"te": "Telugu", "hi": "Hindi"}.get(user.language or "")
     source, model = "ai_generated", None
     try:
         if not gemini.configured:
             raise GeminiError("not_configured", "not configured")
         result, model = gemini.generate_json(system=svc.SYSTEM, schema=svc.DraftSet, temperature=0.9,
                                              prompt=svc.draft_prompt(person, body.relationship, situation, body.tone,
-                                                                     body.language), return_model=True)
+                                                                     language), return_model=True)
         drafts = [d.strip() for d in result.drafts if d and d.strip()][:3]
         if not drafts:
             raise GeminiError("invalid_output", "empty")

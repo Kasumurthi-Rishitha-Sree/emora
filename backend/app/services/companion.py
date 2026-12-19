@@ -70,8 +70,22 @@ def build_context_block(db: Session, user: User) -> str | None:
     return "CONTEXT (the person's own recent records in EMORA, last 7 days):\n" + "\n".join(lines)
 
 
-def build_system(user: User, mode: str, context: str | None, safety_flag: str | None, voice: bool = False) -> str:
+LANGUAGE_NAMES = {"en": "English", "te": "Telugu", "hi": "Hindi"}
+LANGUAGE_RULE = {
+    "te": ("LANGUAGE: Reply in Telugu, written in Telugu script (\u0c24\u0c46\u0c32\u0c41\u0c17\u0c41), in simple everyday "
+           "spoken Telugu. If the person writes in English or mixes English words, you may mix too, as people in "
+           "Andhra Pradesh naturally do. Keep helpline numbers as digits (Tele-MANAS 14416, emergency 112)."),
+    "hi": ("LANGUAGE: Reply in Hindi, written in Devanagari script, in simple everyday spoken Hindi. If the person "
+           "mixes English (Hinglish), you may mix too. Keep helpline numbers as digits (Tele-MANAS 14416, emergency 112)."),
+}
+
+
+def build_system(user: User, mode: str, context: str | None, safety_flag: str | None, voice: bool = False,
+                 language: str | None = None) -> str:
     parts = [BASE_SYSTEM, f"The person's name is {user.display_name}. Use it rarely."]
+    lang = language or getattr(user, "language", None) or "en"
+    if lang in LANGUAGE_RULE:
+        parts.append(LANGUAGE_RULE[lang])
     if voice:
         parts.append(VOICE_MODE)
     if mode == "listen":

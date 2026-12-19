@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LocationProvider } from './context/LocationContext';
+import { LanguageProvider } from './context/LanguageContext';
 import { Navbar } from './components/Navbar';
 import { NudgePopup } from './components/NudgePopup';
 import { LoadingSpinner } from './components/LoadingSpinner';
@@ -80,9 +81,11 @@ function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <LocationProvider>
-          <AppRoutes />
-        </LocationProvider>
+        <LanguageProvider>
+          <LocationProvider>
+            <AppRoutes />
+          </LocationProvider>
+        </LanguageProvider>
       </AuthProvider>
     </ThemeProvider>
   );

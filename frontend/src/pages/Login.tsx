@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLang } from '../context/LanguageContext';
 import { errorMessage } from '../api/client';
 
 export const Login = () => {
@@ -16,6 +17,7 @@ export const Login = () => {
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
   const { login, signup, isAuthenticated } = useAuth();
+  const { t } = useLang();
 
   useEffect(() => {
     if (isAuthenticated) navigate('/dashboard');
@@ -79,9 +81,9 @@ export const Login = () => {
         className="glass-strong rounded-3xl p-8 w-full max-w-md shadow-lift"
       >
         <h1 className="text-3xl font-bold tracking-tight mb-2 text-center text-gray-50">
-          {isSignup ? 'Sign Up' : 'Login'}
+          {isSignup ? t('login.signup') : t('login.login')}
         </h1>
-        <p className="text-gray-400 text-center mb-6">{isSignup ? 'Create your account' : 'Welcome back'}</p>
+        <p className="text-gray-400 text-center mb-6">{isSignup ? t('login.create') : t('login.welcome')}</p>
 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           {error && (

@@ -13,8 +13,10 @@ import { ErrorDisplay } from '../components/ErrorDisplay';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { EmotionChip, GlassCard, Notice, PageShell, Pill, SourceBadge, Unavailable } from '../components/ui';
 import { VALENCE_COLORS, fmtDate } from '../utils/theme';
+import { useLang } from '../context/LanguageContext';
 
 export const Dashboard = () => {
+  const { t } = useLang();
   const [data, setData] = useState<DashboardData | null>(null);
   const [recs, setRecs] = useState<Activity[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,12 +41,12 @@ export const Dashboard = () => {
   if (!data) return <PageShell title="Dashboard"><LoadingSpinner /></PageShell>;
 
   const hour = new Date().getHours();
-  const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const greet = t(hour < 12 ? 'greet.morning' : hour < 17 ? 'greet.afternoon' : 'greet.evening');
 
   return (
     <PageShell title={`${greet}, ${data.user.display_name}`} subtitle="Your space to check in, reflect and look after yourself.">
       <div className="grid lg:grid-cols-3 gap-6">
-        <GlassCard title={data.checkin.today ? 'Check in again' : 'Daily check-in'} icon={<Smile size={20} />} className="lg:col-span-2">
+        <GlassCard title={data.checkin.today ? t('dash.checkAgain') : t('dash.howFeeling')} icon={<Smile size={20} />} className="lg:col-span-2">
           {data.checkin.latest && (
             <div className="mb-4 text-sm text-gray-400 flex flex-wrap items-center gap-2">
               Last check-in {fmtDate(data.checkin.latest.created_at)}:
@@ -75,14 +77,14 @@ export const Dashboard = () => {
             <ReportDownload />
           </GlassCard>
           {reach && (
-            <GlassCard title="Reached out this week" icon={<HeartHandshake size={20} />} delay={0.07}>
+            <GlassCard title={t('dash.reached')} icon={<HeartHandshake size={20} />} delay={0.07}>
               <div className="text-4xl font-bold text-white" data-testid="dash-reach">{reach.week.count}</div>
-              <div className="text-sm text-gray-400">{reach.week.count === 1 ? 'time' : 'times'} you reached out to someone</div>
-              {reach.nudges[0] && <p className="text-sm text-gray-300 mt-2">{reach.nudges[0].message}</p>}
-              <Link to="/reach-out" className="text-sm text-cyan-300 hover:text-cyan-100 underline mt-3 inline-block">Help me say it</Link>
+              <div className="text-sm text-gray-400">{reach.week.count === 1 ? t('dash.reachedTime') : t('dash.reachedTimes')}</div>
+              {reach.nudges[0] && <p className="text-sm text-gray-300 mt-2">{t('reach.nudge').replace('{name}', reach.nudges[0].name)}</p>}
+              <Link to="/reach-out" className="text-sm text-cyan-300 hover:text-cyan-100 underline mt-3 inline-block">{t('dash.helpSay')}</Link>
             </GlassCard>
           )}
-          <GlassCard title="Safety net" icon={<ShieldCheck size={20} />} delay={0.1}>
+          <GlassCard title={t('dash.safetyNet')} icon={<ShieldCheck size={20} />} delay={0.1}>
             {data.safety_net.contacts_ready > 0 ? (
               <p className="text-sm text-gray-300">
                 {data.safety_net.contacts_ready} confirmed trusted {data.safety_net.contacts_ready === 1 ? 'contact' : 'contacts'} will be alerted if you press SOS.
@@ -94,7 +96,7 @@ export const Dashboard = () => {
                   : 'No trusted contacts yet. Add someone so SOS can alert them.'}
               </Notice>
             )}
-            <Link to="/contacts" className="text-sm text-cyan-300 hover:text-cyan-100 underline mt-3 inline-block">Manage trusted contacts</Link>
+            <Link to="/contacts" className="text-sm text-cyan-300 hover:text-cyan-100 underline mt-3 inline-block">{t('dash.manageContacts')}</Link>
           </GlassCard>
         </div>
 

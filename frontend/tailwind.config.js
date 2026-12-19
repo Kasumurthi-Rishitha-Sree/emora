@@ -10,7 +10,7 @@ export default {
       // for light and dark mode (see src/theme-palette.css).
       colors: { ...themeColors, onaccent: '#ffffff' },
       fontFamily: {
-        sans: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
+        sans: ['"Plus Jakarta Sans"', 'Inter', '"Noto Sans Telugu"', '"Kohinoor Telugu"', '"Telugu Sangam MN"', '"Noto Sans Devanagari"', '"Kohinoor Devanagari"', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
         neon: 'var(--shadow-soft)',

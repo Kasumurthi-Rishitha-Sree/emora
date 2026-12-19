@@ -26,7 +26,7 @@ export interface StreamHandlers {
 
 /** POST /api/chat/stream: the reply arrives word by word (newline-delimited JSON events). */
 export async function streamChat(
-  body: { message: string; conversation_id?: string | null; mode: 'support' | 'listen'; use_context?: boolean; voice?: boolean },
+  body: { message: string; conversation_id?: string | null; mode: 'support' | 'listen'; use_context?: boolean; voice?: boolean; language?: string },
   handlers: StreamHandlers,
   signal?: AbortSignal,
 ): Promise<StreamDone> {

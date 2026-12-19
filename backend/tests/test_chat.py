@@ -182,3 +182,24 @@ def test_stream_cut_off_keeps_partial_reply(client, auth):
     ev = _events(client.post("/api/chat/stream", headers=auth, json={"message": "rough day"}))
     assert ev[-1]["type"] == "done" and ev[-1]["cut_off"] is True
     assert ev[-1]["assistant_message"]["content"].startswith("Hey, that sounds")
+
+
+def test_crisis_detected_in_telugu_and_hindi():
+    from app.services.safety import screen
+    assert screen("నాకు చనిపోవాలని ఉంది") == "self_harm"
+    assert screen("నాకు బతకాలని లేదు") == "self_harm"
+    assert screen("nenu champukuntanu") == "self_harm"
+    assert screen("मैं मरना चाहता हूँ") == "self_harm"
+    assert screen("ఎలా చనిపోవాలి") == "method_request"
+    assert screen("ఈ రోజు బాగుంది") is None and screen("मैं खुश हूँ") is None
+
+
+def test_companion_replies_in_the_chosen_language(client, auth, gemini_client):
+    client.patch("/api/users/me", headers=auth, json={"language": "te"})
+    assert client.get("/api/auth/me", headers=auth).json()["language"] == "te"
+    gemini_client.responses = ["సరే, నేను ఇక్కడే ఉన్నాను."]
+    client.post("/api/chat", headers=auth, json={"message": "hi"})
+    assert "Reply in Telugu" in gemini_client.calls[-1]["system"]
+    gemini_client.responses = ["ठीक है।"]
+    client.post("/api/chat", headers=auth, json={"message": "hi", "language": "hi"})
+    assert "Reply in Hindi" in gemini_client.calls[-1]["system"]

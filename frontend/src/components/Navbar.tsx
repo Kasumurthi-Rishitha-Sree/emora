@@ -7,33 +7,34 @@ import {
 import { socialApi } from '../api/community';
 import { useTheme, type ThemeMode } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { LanguageSwitch, useLang } from '../context/LanguageContext';
 
 type Item = { path: string; label: string; icon: LucideIcon };
 
 const GROUPS: { title: string; items: Item[] }[] = [
   {
-    title: 'Me',
+    title: 'nav.groupMe',
     items: [
-      { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { path: '/journal', label: 'Journal', icon: BookOpen },
-      { path: '/session', label: 'Live session', icon: Brain },
+      { path: '/dashboard', label: 'nav.dashboard', icon: LayoutDashboard },
+      { path: '/journal', label: 'nav.journal', icon: BookOpen },
+      { path: '/session', label: 'nav.session', icon: Brain },
     ],
   },
   {
-    title: 'Wellbeing',
+    title: 'nav.groupWellbeing',
     items: [
-      { path: '/habits', label: 'Habits', icon: Droplet },
-      { path: '/wellness', label: 'Wellness', icon: Leaf },
-      { path: '/insights', label: 'Insights', icon: BarChart3 },
+      { path: '/habits', label: 'nav.habits', icon: Droplet },
+      { path: '/wellness', label: 'nav.wellness', icon: Leaf },
+      { path: '/insights', label: 'nav.insights', icon: BarChart3 },
     ],
   },
   {
-    title: 'People',
+    title: 'nav.groupPeople',
     items: [
-      { path: '/reach-out', label: 'Reach out', icon: HeartHandshake },
-      { path: '/community', label: 'Community', icon: Users },
-      { path: '/messages', label: 'Messages', icon: MessageCircle },
-      { path: '/consultation', label: 'Support', icon: LifeBuoy },
+      { path: '/reach-out', label: 'nav.reachOut', icon: HeartHandshake },
+      { path: '/community', label: 'nav.community', icon: Users },
+      { path: '/messages', label: 'nav.messages', icon: MessageCircle },
+      { path: '/consultation', label: 'nav.support', icon: LifeBuoy },
     ],
   },
 ];
@@ -88,6 +89,7 @@ const Badge = ({ n, label, tone }: { n: number; label: string; tone: 'pink' | 'r
 export const Navbar = () => {
   const location = useLocation();
   const { isAuthenticated, user, logout } = useAuth();
+  const { t } = useLang();
   const [requests, setRequests] = useState(0);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
@@ -118,6 +120,7 @@ export const Navbar = () => {
             <Link to="/" className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-gray-400 hover:text-gray-100" title="Home">
               <Home size={16} /> <span className="sr-only">Home</span>
             </Link>
+            <div className="hidden sm:block w-48"><LanguageSwitch /></div>
             <div className="hidden sm:block w-48"><ThemeSwitch /></div>
             <Link to="/login" className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-cyan-500 text-onaccent hover:bg-cyan-600 shadow-soft">
               <LogIn size={16} /> <span className="hidden md:inline">Login</span>
@@ -143,11 +146,11 @@ export const Navbar = () => {
       </div>
       {GROUPS.map((g) => (
         <div key={g.title} className="mb-3">
-          <div className="px-3 mb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500">{g.title}</div>
+          <div className="px-3 mb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500">{t(g.title)}</div>
           {g.items.map(({ path, label, icon: Icon }) => (
-            <NavLink key={path} to={path} title={label} className={linkCls}>
+            <NavLink key={path} to={path} title={t(label)} className={linkCls}>
               <Icon size={18} />
-              <span>{label}</span>
+              <span>{t(label)}</span>
               {path === '/community' && <Badge n={requests} label={`${requests} follow requests`} tone="pink" />}
               {path === '/messages' && <Badge n={unread} label={`${unread} unread messages`} tone="red" />}
             </NavLink>
@@ -156,8 +159,9 @@ export const Navbar = () => {
       ))}
       <div className="flex-1" />
       <NavLink to="/settings" title="Settings" className={linkCls}>
-        <Settings size={18} /> <span>Settings</span>
+        <Settings size={18} /> <span>{t('nav.settings')}</span>
       </NavLink>
+      <div className="mt-2"><LanguageSwitch /></div>
       <div className="my-2"><ThemeSwitch /></div>
       <div className="flex items-center gap-3 px-2 py-2">
         <span className="h-8 w-8 rounded-full bg-cyan-500 text-onaccent text-sm font-semibold flex items-center justify-center">

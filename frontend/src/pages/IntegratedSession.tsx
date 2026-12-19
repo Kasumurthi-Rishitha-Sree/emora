@@ -8,6 +8,7 @@ import { useCameraFrames } from '../hooks/useCameraFrames';
 import { useSpeechSegments } from '../hooks/useSpeechSegments';
 import type { VoiceState } from '../hooks/useVoiceConversation';
 import { useTheme } from '../context/ThemeContext';
+import { useLang } from '../context/LanguageContext';
 import { NeonButton } from '../components/NeonButton';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { EmotionRing } from '../components/EmotionRing';
@@ -76,6 +77,7 @@ const StrainGauge = ({ strain }: { strain: Strain | null }) => {
 
 export const IntegratedSession = () => {
   const { colors } = useTheme();
+  const { t } = useLang();
   const cardStyle = { borderColor: borderRgba(colors), boxShadow: `0 0 20px ${glow(colors, '0.2')}` };
   const accent = accentHex(colors);
 
@@ -303,7 +305,7 @@ export const IntegratedSession = () => {
         {/* ---------- one-click controls ---------- */}
         <div className="mb-6 bg-slate-900/60 backdrop-blur-md border rounded-2xl p-4 flex flex-wrap items-center gap-3" style={cardStyle}>
           <div className="mr-auto">
-            <h1 className="text-2xl font-bold" style={{ color: accent }}>Live session</h1>
+            <h1 className="text-2xl font-bold" style={{ color: accent }}>{t('session.title')}</h1>
             <p className="text-xs text-gray-400">
               {active
                 ? `${phase === 'running' ? 'Recording' : phase === 'paused' ? 'Paused' : 'Ending'} · ${fmtTime(elapsed)}${!cameraWanted ? ' · camera off (public mode)' : ''}`
@@ -312,7 +314,7 @@ export const IntegratedSession = () => {
           </div>
           {!active && (
             <NeonButton onClick={startSession} disabled={phase === 'starting'} className="px-6">
-              <Play className="inline mr-2" size={18} /> {phase === 'starting' ? 'Starting…' : 'Start session'}
+              <Play className="inline mr-2" size={18} /> {phase === 'starting' ? 'Starting…' : t('session.start')}
             </NeonButton>
           )}
           {active && (
@@ -387,7 +389,7 @@ export const IntegratedSession = () => {
 
           {/* ---------- face ---------- */}
           <div className="bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6" style={cardStyle}>
-            <h2 className="text-xl font-bold mb-3" style={{ color: accent }}>Face</h2>
+            <h2 className="text-xl font-bold mb-3" style={{ color: accent }}>{t('session.face')}</h2>
             {models && !models.face.available ? (
               <Unavailable title="Facial-expression model not available" message={models.face.message} />
             ) : !cameraWanted ? (
@@ -425,7 +427,7 @@ export const IntegratedSession = () => {
           <div className="bg-slate-900/60 backdrop-blur-md border rounded-2xl p-6 space-y-5" style={cardStyle}>
             <div>
               <div className="flex items-center justify-between mb-2">
-                <h2 className="text-xl font-bold" style={{ color: accent }}>Emotional strain</h2>
+                <h2 className="text-xl font-bold" style={{ color: accent }}>{t('session.strain')}</h2>
                 <Pill tone="info">estimate</Pill>
               </div>
               {active ? <StrainGauge strain={strain} /> : <p className="text-sm text-gray-400">Shown live once the session starts.</p>}

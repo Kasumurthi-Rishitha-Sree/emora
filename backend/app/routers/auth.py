@@ -58,6 +58,7 @@ class UserOut(BaseModel):
     quiet_hours_start: int
     quiet_hours_end: int
     sos_message: str | None
+    language: str = "en"
 
 
 class AuthOut(BaseModel):
@@ -81,6 +82,7 @@ def user_out(u: User) -> UserOut:
         quiet_hours_start=u.quiet_hours_start,
         quiet_hours_end=u.quiet_hours_end,
         sos_message=u.sos_message,
+        language=u.language or "en",
     )
 
 

@@ -17,7 +17,7 @@ from app.models import ChatMessage, Conversation, User, utcnow
 from app.services.companion import build_context_block, build_system, history_contents, suggested_actions
 from app.services.gemini import GeminiError, GeminiService, gemini_http_error, get_chat_gemini_service
 from app.services import wellbeing
-from app.services.fallback_reply import CUT_OFF_NOTE, FALLBACK_CODES, FALLBACK_MODEL, offline_reply
+from app.services.fallback_reply import FALLBACK_CODES, FALLBACK_MODEL, cut_off_note, localized_reply
 from app.services.safety import METHOD_REQUEST_REPLY, safety_payload, screen
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -29,6 +29,7 @@ class ChatIn(BaseModel):
     mode: Literal["support", "listen"] = "support"
     use_context: bool | None = None
     voice: bool = False  # spoken conversation: shorter, plain replies
+    language: Literal["en", "te", "hi"] | None = None  # defaults to the user's saved language
 
 
 def _msg_out(m: ChatMessage) -> dict:
@@ -84,8 +85,9 @@ def _prepare(body: "ChatIn", user: User, db: Session) -> dict:
     context = build_context_block(db, user) if use_ctx else None
     return {
         "conv": conv, "user_msg": user_msg, "text": text, "flag": flag, "context": context,
-        "system": build_system(user, body.mode, context, flag, voice=body.voice),
+        "system": build_system(user, body.mode, context, flag, voice=body.voice, language=body.language),
         "contents": history_contents(conv.messages), "safety": safety_payload(flag),
+        "lang": body.language or user.language or "en",
     }
 
 
@@ -113,7 +115,7 @@ def send_message(body: ChatIn, background: BackgroundTasks, user: User = Depends
             err.details = {"conversation_id": p["conv"].id, "user_message": _msg_out(p["user_msg"]),
                            "safety": p["safety"]}
             raise err
-        reply, used_model = offline_reply(p["text"], p["flag"]), FALLBACK_MODEL
+        reply, used_model = localized_reply(p["text"], p["flag"], p["lang"]), FALLBACK_MODEL
     bot = ChatMessage(conversation_id=p["conv"].id, user_id=user.id, role="assistant", content=reply, model=used_model)
     db.add(bot)
     db.commit()
@@ -183,11 +185,12 @@ def stream_message(body: ChatIn, background: BackgroundTasks, user: User = Depen
                                   "message": err.message, "partial": bool(parts)}) + "\n"
                 return
             if parts:  # cut off mid-reply: keep what arrived and say so
-                parts.append(CUT_OFF_NOTE)
-                yield json.dumps({"type": "delta", "text": CUT_OFF_NOTE}) + "\n"
+                note = cut_off_note(p["lang"])
+                parts.append(note)
+                yield json.dumps({"type": "delta", "text": note}) + "\n"
                 cut_off = True
             else:  # nothing arrived from any model: a labelled standard reply
-                text = offline_reply(p["text"], p["flag"])
+                text = localized_reply(p["text"], p["flag"], p["lang"])
                 parts.append(text)
                 used_model = FALLBACK_MODEL
                 yield json.dumps({"type": "delta", "text": text}) + "\n"
