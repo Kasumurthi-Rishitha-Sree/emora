@@ -30,11 +30,8 @@ const CONV_KEY = 'emora_conversation_id';
 const GREETING = "How are you feeling today? What's on your mind?";
 
 const ACTION_LINKS: Record<string, { label: string; to: string }> = {
-  breathing: { label: 'Try box breathing', to: '/wellness?activity=box_breathing' },
-  short_break: { label: 'Take a short break', to: '/wellness?activity=short_break' },
   contact_trusted_person: { label: 'Your trusted contacts', to: '/contacts' },
-  journal: { label: 'Write it in your journal', to: '/journal' },
-  crisis_resources: { label: 'Find professional support', to: '/consultation' },
+  crisis_resources: { label: 'Helplines and SOS', to: '/sos' },
   sos: { label: 'Open SOS', to: '/sos' },
 };
 

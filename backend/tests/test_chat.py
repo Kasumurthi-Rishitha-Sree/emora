@@ -1,5 +1,4 @@
 from app.services.gemini import GeminiError
-from tests.conftest import journal_json
 
 
 def test_chat_roundtrip_and_history(client, auth, gemini_client):
@@ -32,17 +31,14 @@ def test_chat_failure_preserves_user_message(client, auth, gemini_client, monkey
 
 
 def test_listen_mode_and_context_privacy(client, auth, gemini_client):
-    client.post("/api/checkins", headers=auth, json={"emotions": ["anxious"], "intensity": 4})
-    e = client.post("/api/journal", headers=auth,
-                    json={"title": "Secret", "content": "MY PRIVATE JOURNAL TEXT", "status": "saved"}).json()
-    gemini_client.responses = [journal_json(evidence=[])]
-    client.post(f"/api/journal/{e['id']}/analyze", headers=auth)
+    client.post("/api/checkins", headers=auth, json={"emotions": ["anxious"], "intensity": 4,
+                                                     "note": "MY PRIVATE NOTE TEXT"})
     gemini_client.responses = ["I'm here."]
     r = client.post("/api/chat", headers=auth, json={"message": "just need to vent", "mode": "listen"})
     assert r.json()["context_used"] is True
     system = gemini_client.calls[-1]["system"]
-    assert "just listen" in system and "anxious" in system and "overwhelmed" in system
-    assert "MY PRIVATE JOURNAL TEXT" not in system  # only emotions/dates are shared, never raw text
+    assert "just listen" in system and "anxious" in system
+    assert "MY PRIVATE NOTE TEXT" not in system  # only emotions/dates are shared, never raw text
     # user can turn context off
     client.patch("/api/users/me", headers=auth, json={"ai_context_enabled": False})
     client.post("/api/chat", headers=auth, json={"message": "ok"})

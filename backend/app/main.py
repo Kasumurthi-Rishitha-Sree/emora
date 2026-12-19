@@ -15,17 +15,9 @@ from app.routers import (
     checkins,
     contacts,
     dashboard,
-    habits,
-    messages,
     health,
-    insights,
-    journal,
-    reports,
-    social,
     sos,
     speech,
-    stress,
-    support,
     users,
 )
 
@@ -47,8 +39,8 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
     )
     install_error_handlers(app)
-    for r in (health, auth, users, dashboard, journal, checkins, chat, assessments, stress, speech, insights,
-              reports, contacts, sos, support, habits, social, messages, face_lab):
+    # Prototype build: login, dashboard with check-ins, live session (with companion chat), trusted contacts and SOS.
+    for r in (health, auth, users, dashboard, checkins, chat, assessments, speech, contacts, sos, face_lab):
         app.include_router(r.router)
     return app
 

@@ -1,10 +1,8 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import {
-  BarChart3, BookOpen, Brain, Droplet, Home, LayoutDashboard, Leaf, LifeBuoy, LogIn, LogOut, Menu, MessageCircle,
-  Monitor, Moon, Settings, ShieldAlert, Sun, Users, X, type LucideIcon,
+  Brain, LayoutDashboard, LogOut, Menu, Monitor, Moon, ShieldAlert, Sun, UserCheck, X, type LucideIcon,
 } from 'lucide-react';
-import { socialApi } from '../api/community';
 import { useTheme, type ThemeMode } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 
@@ -15,24 +13,8 @@ const GROUPS: { title: string; items: Item[] }[] = [
     title: 'Me',
     items: [
       { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { path: '/journal', label: 'Journal', icon: BookOpen },
       { path: '/session', label: 'Live session', icon: Brain },
-    ],
-  },
-  {
-    title: 'Wellbeing',
-    items: [
-      { path: '/habits', label: 'Habits', icon: Droplet },
-      { path: '/wellness', label: 'Wellness', icon: Leaf },
-      { path: '/insights', label: 'Insights', icon: BarChart3 },
-    ],
-  },
-  {
-    title: 'People',
-    items: [
-      { path: '/community', label: 'Community', icon: Users },
-      { path: '/messages', label: 'Messages', icon: MessageCircle },
-      { path: '/consultation', label: 'Support', icon: LifeBuoy },
+      { path: '/contacts', label: 'Trusted contacts', icon: UserCheck },
     ],
   },
 ];
@@ -74,54 +56,18 @@ export const ThemeSwitch = () => {
   );
 };
 
-const Badge = ({ n, label, tone }: { n: number; label: string; tone: 'pink' | 'red' }) =>
-  n > 0 ? (
-    <span
-      aria-label={label}
-      className={`ml-auto min-w-[20px] h-5 px-1.5 rounded-full text-[11px] leading-5 text-center font-semibold text-onaccent ${tone === 'pink' ? 'bg-pink-500' : 'bg-red-500'}`}
-    >
-      {n}
-    </span>
-  ) : null;
-
 export const Navbar = () => {
   const location = useLocation();
   const { isAuthenticated, user, logout } = useAuth();
-  const [requests, setRequests] = useState(0);
-  const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
 
   useEffect(() => setOpen(false), [location.pathname]);
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    const refresh = () =>
-      socialApi.me().then((m) => {
-        setRequests(m.counts.requests + m.counts.close_requests);
-        setUnread(m.counts.unread_messages);
-      }).catch(() => undefined);
-    refresh();
-    const t = setInterval(refresh, 30000);
-    window.addEventListener('emora:social-changed', refresh);
-    return () => {
-      clearInterval(t);
-      window.removeEventListener('emora:social-changed', refresh);
-    };
-  }, [isAuthenticated, location.pathname]);
-
   if (!isAuthenticated) {
     return (
       <header className="sticky top-0 z-[100] glass-strong border-x-0 border-t-0">
         <div className="mx-auto max-w-7xl px-4 h-16 flex items-center justify-between">
-          <Link to="/" aria-label="EMORA home"><Logo /></Link>
-          <div className="flex items-center gap-2">
-            <Link to="/" className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-gray-400 hover:text-gray-100" title="Home">
-              <Home size={16} /> <span className="sr-only">Home</span>
-            </Link>
-            <div className="hidden sm:block w-48"><ThemeSwitch /></div>
-            <Link to="/login" className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-cyan-500 text-onaccent hover:bg-cyan-600 shadow-soft">
-              <LogIn size={16} /> <span className="hidden md:inline">Login</span>
-            </Link>
-          </div>
+          <Logo />
+          <div className="w-48"><ThemeSwitch /></div>
         </div>
       </header>
     );
@@ -147,16 +93,11 @@ export const Navbar = () => {
             <NavLink key={path} to={path} title={label} className={linkCls}>
               <Icon size={18} />
               <span>{label}</span>
-              {path === '/community' && <Badge n={requests} label={`${requests} follow requests`} tone="pink" />}
-              {path === '/messages' && <Badge n={unread} label={`${unread} unread messages`} tone="red" />}
             </NavLink>
           ))}
         </div>
       ))}
       <div className="flex-1" />
-      <NavLink to="/settings" title="Settings" className={linkCls}>
-        <Settings size={18} /> <span>Settings</span>
-      </NavLink>
       <div className="my-2"><ThemeSwitch /></div>
       <div className="flex items-center gap-3 px-2 py-2">
         <span className="h-8 w-8 rounded-full bg-cyan-500 text-onaccent text-sm font-semibold flex items-center justify-center">

@@ -68,7 +68,7 @@ def register(page):
     page.locator("form").get_by_role("button", name="Sign Up").click()
     expect(page).to_have_url(f"{APP}/dashboard", timeout=10000)
     expect(page.get_by_role("heading", name=re.compile("Asha"))).to_be_visible()
-    expect(page.get_by_text("Stress evaluation not available").first).to_be_visible()
+    expect(page.get_by_role("link", name="Start a live session")).to_be_visible()
     shot(page, "01-dashboard-empty")
 
 
@@ -147,7 +147,6 @@ def chat(page):
     page.get_by_label("Message").fill("I'm stressed about my exams")
     page.get_by_label("Message").press("Enter")
     expect(page.get_by_text(re.compile("test double.*stressed about my exams"))).to_be_visible(timeout=20000)
-    expect(page.get_by_role("link", name="Try box breathing")).to_be_visible()
     page.reload()
     expect(page.get_by_text("I'm stressed about my exams").first).to_be_visible(timeout=10000)
 
@@ -472,17 +471,17 @@ def sos_email_down(page):
 def isolation(page):
     ctx = page.context.browser.new_context()
     p2 = ctx.new_page()
-    p2.goto(f"{APP}/journal")
+    p2.goto(f"{APP}/session")
     expect(p2).to_have_url(f"{APP}/login")
-    # second user cannot read first user's journal through the API
+    # a second user cannot read the first user's saved session through the API
     other = urllib.request.Request(f"{API}/api/auth/register", method="POST", headers={"Content-Type": "application/json"},
                                    data=f'{{"email":"eve-{uuid.uuid4().hex[:5]}@example.com","password":"password123","display_name":"Eve"}}'.encode())
     tok = re.search(rb'"access_token":"([^"]+)"', urllib.request.urlopen(other).read()).group(1).decode()
-    mine = urllib.request.Request(f"{API}/api/journal", headers={"Authorization": f"Bearer {TOKEN[0]}"})
-    entry_id = re.search(rb'"id":"([^"]+)"', urllib.request.urlopen(mine).read()).group(1).decode()
+    mine = urllib.request.Request(f"{API}/api/assessments", headers={"Authorization": f"Bearer {TOKEN[0]}"})
+    sid = re.search(rb'"id":"([^"]+)"', urllib.request.urlopen(mine).read()).group(1).decode()
     try:
-        urllib.request.urlopen(urllib.request.Request(f"{API}/api/journal/{entry_id}", headers={"Authorization": f"Bearer {tok}"}))
-        raise AssertionError("other user could read the entry")
+        urllib.request.urlopen(urllib.request.Request(f"{API}/api/assessments/{sid}", headers={"Authorization": f"Bearer {tok}"}))
+        raise AssertionError("other user could read the session")
     except urllib.error.HTTPError as e:
         assert e.code == 404
     ctx.close()
@@ -616,9 +615,9 @@ if __name__ == "__main__":
         page.on("pageerror", lambda e: print("PAGE ERROR:", e, flush=True))
         register(page)
         TOKEN[0] = page.evaluate("localStorage.getItem('emora_token')") or ""
-        for fn in (checkin, journal, reflect, correct, gemini_down_journal, chat, crisis, method_request, chat_history,
-                   voice_chat, chat_down, assessment, session_discard,
-                   insights, wellness, dashboard_report, contacts, crisis_alerts, sos, sos_idem, sos_email_down, isolation, friends, logout):
+        # prototype build: login, dashboard check-in, live session with companion, trusted contacts and SOS
+        for fn in (checkin, chat, crisis, method_request, chat_history, voice_chat, chat_down, assessment, session_discard,
+                   contacts, crisis_alerts, sos, sos_idem, sos_email_down, isolation, logout):
             fn(page)
         browser.close()
     failed = [r for r in RESULTS if not r[1]]

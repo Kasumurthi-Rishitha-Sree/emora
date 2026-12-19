@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Mail, Pencil, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
 import { contactsApi } from '../api';
 import { errorMessage } from '../api/client';
@@ -234,7 +233,6 @@ export const Contacts = () => {
               <div className="text-red-300 mb-1">Never shared:</div>
               <ul className="list-disc list-inside space-y-1">{neverShared.map((s) => <li key={s}>{s}</li>)}</ul>
             </div>
-            <Link to="/settings" className="text-sm text-cyan-300 underline mt-3 inline-block">Set your SOS message</Link>
           </GlassCard>
 
           {optInfo && (

@@ -57,7 +57,9 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
         "journal": {"total": journal_total, "recent": recent_journal},
         "last_assessment": ({"id": last_assessment.id, "completed_at": iso(last_assessment.completed_at),
                              "summary": (last_assessment.consolidated or {}).get("summary"),
-                             "fusion": (last_assessment.consolidated or {}).get("fusion")}
+                             "fusion": (last_assessment.consolidated or {}).get("fusion"),
+                             "strain": (last_assessment.consolidated or {}).get("strain"),
+                             "comparison": ((last_assessment.consolidated or {}).get("personal") or {}).get("comparison")}
                             if last_assessment else None),
         "stress": stress_slot.status().as_dict(),
         "week": {"sufficiency": week["sufficiency"], "checkin_emotions": week["checkins"]["emotion_frequency"][:5],

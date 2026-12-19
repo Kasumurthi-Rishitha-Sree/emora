@@ -46,7 +46,7 @@ def test_login_rate_limited(client):
 
 
 def test_protected_routes_need_token(client):
-    for path in ["/api/dashboard", "/api/journal", "/api/checkins", "/api/contacts", "/api/insights", "/api/sos/events"]:
+    for path in ["/api/dashboard", "/api/checkins", "/api/contacts", "/api/sos/events", "/api/assessments"]:
         r = client.get(path)
         assert r.status_code == 401, path
     r = client.get("/api/dashboard", headers={"Authorization": "Bearer not-a-token"})
@@ -67,9 +67,9 @@ def test_preferences_export_and_delete(client):
                                                        "sos_message": "Please call me"})
     assert r.status_code == 200 and r.json()["nudges_enabled"] is False
     assert client.patch("/api/users/me", headers=h, json={"timezone": "Mars/Base"}).status_code == 422
-    client.post("/api/journal", headers=h, json={"title": "t", "content": "hello world", "status": "saved"})
+    client.post("/api/checkins", headers=h, json={"emotions": ["calm"], "intensity": 2, "note": "hello world"})
     exp = client.get("/api/users/me/export", headers=h).json()
-    assert exp["journal_entries"][0]["content"] == "hello world"
+    assert exp["checkins"][0]["note"] == "hello world"
     assert client.request("DELETE", "/api/users/me", headers=h, json={"password": "nope"}).status_code == 403
     assert client.request("DELETE", "/api/users/me", headers=h, json={"password": "password123"}).status_code == 204
     assert client.get("/api/auth/me", headers=h).status_code == 401
